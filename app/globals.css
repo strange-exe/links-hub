@@ -1,92 +1,124 @@
+/* ---------- fallback fonts (see design.md, "Fonts") ---------- */
+/* Until the web fonts arrive (or if they never do) the page is drawn in local fonts sized to wrap like them, so the
+   swap moves nothing. size-adjust scales the glyphs and the overrides, so each override is the web font's metric
+   divided by size-adjust (Geist: ascent 1.005 em, descent 0.295 em; JetBrains Mono: 1.02 and 0.3; no line gap).
+   - Mono: every glyph of JetBrains Mono is 0.6 em wide, so a monospaced fallback scaled to the same advance wraps
+     every label exactly like it. Consolas (0.5498 em) and Courier New (0.6001 em) were measured against JetBrains
+     Mono on this page's labels (ratio 1.0913 and 0.9998, every label). Menlo and DejaVu Sans Mono (macOS, Linux)
+     use their published 1233/2048 em advance, not measured here.
+   - Geist is proportional, so no local font wraps every paragraph exactly like it; each size was picked by sweeping
+     320-440 px and 600-1920 px against the web font for the fewest rewrapped boxes. Segoe UI (Windows) is the closest
+     in proportion (measured ratios 1.025-1.049 per paragraph): at 103% two paragraphs below the fold rewrap, at two
+     widths. Arial (macOS, iOS; Liberation Sans and Arimo on Linux are its metric twins) is wider in capitals than in
+     lower case (0.97-1.05): at 102.4% the caps-heavy role line still takes two lines at 416-432 px and 1024 px.
+     next/font's own Arial fallback (104.8%, from average letter widths) ran 2-7% wide. Roboto (Android) uses the Arial
+     size through its published average width (911 vs Arial's 913 per 2048), not measured.
+   Firefox loads a fallback face only after the web font before it fails or arrives, so app/layout.tsx starts loading
+   these faces before first paint (fallbackFontsScript); without it Firefox drew the plain system fonts meanwhile. */
+@font-face {
+  font-family: "Geist Fallback Segoe";
+  src: local("Segoe UI"), local("SegoeUI");
+  size-adjust: 103%; ascent-override: 97.57%; descent-override: 28.64%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist Fallback Arial";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 102.4%; ascent-override: 98.14%; descent-override: 28.81%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Geist Fallback Roboto";
+  src: local("Roboto"), local("Roboto-Regular");
+  size-adjust: 102.62%; ascent-override: 97.93%; descent-override: 28.75%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono Fallback Menlo";
+  src: local("Menlo"), local("Menlo-Regular"), local("DejaVu Sans Mono"), local("DejaVuSansMono");
+  size-adjust: 99.66%; ascent-override: 102.35%; descent-override: 30.1%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono Fallback Consolas";
+  src: local("Consolas");
+  size-adjust: 109.13%; ascent-override: 93.47%; descent-override: 27.49%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono Fallback Courier";
+  src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono"), local("Cousine");
+  size-adjust: 99.98%; ascent-override: 102.02%; descent-override: 30.01%; line-gap-override: 0%;
+}
+/* Firefox loads a font face only when text asks for it, and while a web font earlier in font-family is still loading
+   it never asks for the families after it (CSS Fonts 4 lets fonts load lazily, "only downloaded when used", and leaves
+   that order to the engine). With JavaScript off, so without fallbackFontsScript, it drew the plain system fonts
+   until the web fonts arrived, and the swap moved the caption 21 px at 320 px and the skills 19 px at 1440 px. Two
+   hidden one-letter runs that name the fallback faces first make every engine load them as soon as the page is laid
+   out, with no script: the first face found locally wins, a missing one (Menlo on Windows) hands on to the next.
+   Known limit: Firefox loads them in the first layout but applies them 25-110 ms after its first paint, so that
+   reflow still happens, early instead of whenever the web fonts arrive (design.md, "Fallback fonts"). */
+body::before, body::after {
+  content: "a";
+  position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden;
+  visibility: hidden; pointer-events: none;
+}
+body::before { font-family: "Geist Fallback Segoe", "Geist Fallback Arial", "Geist Fallback Roboto"; }
+body::after { font-family: "JetBrains Mono Fallback Menlo", "JetBrains Mono Fallback Consolas", "JetBrains Mono Fallback Courier"; }
+
 /* ---------- tokens (see design.md) ---------- */
-/* "Precision" (chosen 2026-10-21 from three directions; references: Linear, Vercel, Raycast): graphite surfaces in
-   a ladder, 1 px hairlines and no drop shadows, Geist with tight tracking, one electric-blue accent.
-   --hair     decorative sheet edges and row dividers.            --border  control boundaries (3:1 on --surface).
-   --accent   text-safe signal colour (labels, focus, row bar).   --cta/--on-cta  the View resume fill.
-   --wipe     text selection highlight.                          --dot  RGB of the background network's ink.
-   --status   availability dot (always beside text).             --focus  focus ring (3:1 on --bg).
-   --mark     the AG monogram, in the accent (3:1+ on --surface, as a meaningful graphic). */
+/* "Converged" (picked 2026-12-03 from three "network as identity" directions; references: Ollama for the identity
+   sheet, IBM for the figure): one continuous page, no cards, square geometry, 1 px rules, light display type, one
+   blue. Hierarchy comes from rules and space, never shadows.
+   --rule     1 px decorative rules (figure, lists, footer).         --border  control boundaries (3:1 on --bg).
+   --accent   links, positive weights, the loss line, focus.        --cta/--on-cta  the View resume fill.
+   --tint     hover and selected fills (a step off --bg).            --ink  RGB of the figure's negative weights and nodes.
+   --mark     the AG monogram (3:1+ on --bg, a meaningful graphic).   --on-accent  text on the selection highlight.
+
+   One palette, each token written once as var(--light-off, LIGHT) var(--dark-off, DARK). Exactly one switch is
+   "off" (set to an empty value, so its var() adds nothing); the other is unset, so its fallback, the value, applies.
+   Light is the default; dark mode flips the switches (below): from the OS unless the saved mode is Light, or from a
+   saved Dark mode. Only the switches and color-scheme repeat, never a colour. Works in every engine (custom
+   property fallbacks), unlike light-dark(), which also can't hold --ink's bare RGB triple or be read by the canvas. */
 :root {
   color-scheme: light;
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --raised: #f1f1f2;
-  --hair: #e6e6e8;
-  --border: #8e9196;
-  --text: #171717;
-  --muted: #5f6368;
-  --accent: #2f54eb;
-  --cta: #171717;
-  --on-cta: #ffffff;
-  --wipe: #7c9cff;
-  --on-wipe: #08090a;
-  --focus: #2f54eb;
-  --status: #2f54eb;
-  --dot: 23 23 23;
-  --grid: rgb(23 23 23 / 0.08);
-  --mark: #2f54eb;
-  --shadow: 0 1px 2px rgb(23 23 23 / 0.06), 0 12px 32px -16px rgb(23 23 23 / 0.2);
+  --dark-off: ;
+  --bg: var(--light-off, #fcfcfd) var(--dark-off, #0c0d0f);
+  --tint: var(--light-off, #f0f1f3) var(--dark-off, #191b1f);
+  --rule: var(--light-off, #e2e4e8) var(--dark-off, #25282e);
+  --border: var(--light-off, #8d929b) var(--dark-off, #6c727d);
+  --text: var(--light-off, #161616) var(--dark-off, #f2f3f5);
+  --muted: var(--light-off, #5a5f69) var(--dark-off, #9399a4);
+  --accent: var(--light-off, #2f54eb) var(--dark-off, #86a2ff);
+  --on-accent: var(--light-off, #fcfcfd) var(--dark-off, #0c0d0f);
+  --cta: var(--light-off, #161616) var(--dark-off, #f2f3f5);
+  --on-cta: var(--light-off, #fcfcfd) var(--dark-off, #0c0d0f);
+  --focus: var(--light-off, #2f54eb) var(--dark-off, #86a2ff);
+  --mark: var(--light-off, #2f54eb) var(--dark-off, #86a2ff);
+  --ink: var(--light-off, 22 22 22) var(--dark-off, 242 243 245);
 
-  --font-sans: var(--font-geist), system-ui, sans-serif;
-  --font-code: var(--font-mono), ui-monospace, monospace;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The web fonts by family name, not next/font's --font-geist/--font-mono: those list next/font's own Arial fallback
+     second (see app/layout.tsx), ahead of the matched ones above. */
+  --font-sans: "Geist", "Geist Fallback Segoe", "Geist Fallback Arial", "Geist Fallback Roboto", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", "JetBrains Mono Fallback Menlo", "JetBrains Mono Fallback Consolas",
+    "JetBrains Mono Fallback Courier", ui-monospace, monospace;
+  /* Motion: entrances ease out, exits ease in, interface presses spring back with a slight overshoot, and the one
+     loading loop (the resume skeleton's shimmer) eases in and out. Nothing is linear. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  /* Type scale: six steps. Mono text is xs or sm. */
-  --fs-xs: 12px;
-  --fs-sm: 14px;
-  --fs-md: 16px;
-  --fs-lg: 18px;
-  --fs-xl: 22px;
-  --fs-display: clamp(44px, 11vw, 72px);
-
-  /* Shape: sheets 12, rows and inputs 10, buttons 8, chips and keycaps 6/4. */
-  --r-card: 12px;
-  --r-row: 10px;
-  --r-btn: 8px;
+  /* Type scale: six steps, in rem so the browser's font-size setting scales them (12/14/16/18/22/80 px at the
+     default 16 px). Mono text is xs or sm. */
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-display: clamp(3rem, 10vw, 5rem);
 }
 
+/* Dark mode: the switches only (see the palette note above). */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #08090a;
-    --surface: #101113;
-    --raised: #16171a;
-    --hair: #23252a;
-    --border: #6e727b;
-    --text: #f7f8f8;
-    --muted: #8a8f98;
-    --accent: #7c9cff;
-    --cta: #f7f8f8;
-    --on-cta: #08090a;
-    --focus: #7c9cff;
-    --status: #7c9cff;
-    --dot: 247 248 248;
-    --grid: rgb(247 248 248 / 0.06);
-    --mark: #7c9cff;
-    --shadow: 0 1px 0 rgb(255 255 255 / 0.04), 0 16px 32px -16px rgb(0 0 0 / 0.8);
-  }
+  :root:not([data-theme="light"]) { color-scheme: dark; --light-off: ; --dark-off: initial; }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #08090a;
-  --surface: #101113;
-  --raised: #16171a;
-  --hair: #23252a;
-  --border: #6e727b;
-  --text: #f7f8f8;
-  --muted: #8a8f98;
-  --accent: #7c9cff;
-  --cta: #f7f8f8;
-  --on-cta: #08090a;
-  --focus: #7c9cff;
-  --status: #7c9cff;
-  --dot: 247 248 248;
-  --grid: rgb(247 248 248 / 0.06);
-  --mark: #7c9cff;
-  --shadow: 0 1px 0 rgb(255 255 255 / 0.04), 0 16px 32px -16px rgb(0 0 0 / 0.8);
-}
+:root[data-theme="dark"] { color-scheme: dark; --light-off: ; --dark-off: initial; }
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -102,378 +134,306 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
-/* A faint dot grid on the page colour (static; the network moves above it). */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(var(--grid) 1px, transparent 1.2px) 0 0 / 16px 16px;
-}
-a { color: inherit; }
-::selection { background: var(--wipe); color: var(--on-wipe); }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+a { color: inherit; text-underline-offset: 5px; }
+::selection { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 .skip {
   position: absolute; left: 16px; top: -100px; z-index: 3;
-  padding: 12px 16px; border-radius: var(--r-btn);
-  background: var(--cta); color: var(--on-cta); font-weight: 600; text-decoration: none;
+  padding: 12px 16px;
+  background: var(--cta); color: var(--on-cta); font-weight: 500; text-decoration: none;
 }
 .skip:focus-visible { top: 16px; }
 kbd {
   display: inline-block;
-  padding: 3px 6px;
-  border: 1px solid var(--hair); border-bottom-width: 2px; border-radius: 4px;
-  background: var(--raised); color: var(--muted);
-  font: 500 var(--fs-xs)/1 var(--font-code);
+  padding: 3px 5px;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+  font: 400 var(--fs-xs)/1 var(--font-code);
 }
 
-/* ---------- background: the training network (components/Field.tsx), decorative ---------- */
-/* Layers: 0 = dot grid and network, 1 = content, 3 = skip link. All text sits on solid sheets or the solid page
-   colour, never on the network. */
-.field { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
-
-/* ---------- layout ---------- */
+/* ---------- layout: one continuous sheet ---------- */
+/* Phone: identity, figure, links and project, footer. Desktop (1024 px+): identity and links in the left column,
+   the figure beside them on the right, the footer across. DOM order (so focus order) is the phone order. Widths in
+   rem so a larger browser font widens the columns with the text. */
 .page {
-  position: relative; z-index: 1;
-  max-width: 480px;
+  max-width: 77.5rem;
   margin: 0 auto;
-  padding: 24px 16px 0;
-  display: grid; gap: 16px;
+  padding: 24px 16px 32px;
+  display: grid; gap: 40px;
   grid-template-columns: minmax(0, 1fr);
 }
-.identity, .content, .foot { min-width: 0; }
-.content { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-
-/* Desktop: a sticky identity sheet on the left, content on the right; footer and skills strip full width.
-   DOM order stays identity, content, footer. */
+.identity, .fig, .more, .foot { min-width: 0; }
+/* The name scales with this column (cqi) when the column is too narrow for its longest word at the display size. */
+.identity { container-type: inline-size; }
+/* Short content on a tall screen: the body is a column and the page grows into the spare height, which the links
+   row takes, so the footer ends at the bottom of the viewport instead of leaving an empty band (F16). Content taller
+   than the screen has no spare height: nothing changes. */
+body:has(> main.page) { display: flex; flex-direction: column; }
+body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows: auto auto 1fr auto; }
 @media (min-width: 1024px) {
   .page {
-    max-width: 1160px;
-    padding: 48px 32px 0;
-    grid-template-columns: 448px minmax(0, 1fr);
-    column-gap: 24px;
+    padding: 64px 56px 40px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    column-gap: 72px;
     align-items: start;
   }
-  /* Sticky identity (after brittanychiang.com): the name and actions stay in view while the content scrolls. */
-  .identity { position: sticky; top: 32px; }
+  body:has(> main.page) > .page { grid-template-rows: auto 1fr auto; }
+  .fig { grid-row: 1 / span 2; grid-column: 2; }
   .foot { grid-column: 1 / -1; }
 }
 
-/* ---------- motion: entrances ---------- */
-/* Content never depends on the animation clock to be visible: on a cold browser start the document timeline was
-   measured stuck at 0 for 1-3 s. So no entrance animates opacity or clips text: the name's letters, the sheets
-   and the rows only MOVE. If the clock stalls they sit a few px off, fully readable. Fill mode `backwards`
-   releases `transform` when done (the featured card's tilt needs it). */
-@media (prefers-reduced-motion: no-preference) {
-  .name .ch { animation: letter 0.9s var(--ease-out) backwards; animation-delay: calc(0.2s + var(--c) * 28ms); }
-  @keyframes letter { from { transform: translateY(0.32em) rotate(4deg); } }
-  .role, .status { animation: rise 0.8s var(--ease-out) 0.45s backwards; }
-  .sheet { animation: settle 0.8s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 80ms); }
-  @keyframes settle { from { transform: translateY(16px); } }
-  .rise { animation: rise 0.7s var(--ease-out) backwards; animation-delay: calc(0.2s + var(--i, 0) * 55ms); }
-  @keyframes rise { from { transform: translateY(14px); } }
-}
-
-/* ---------- sheets ---------- */
-/* Linear-style surfaces: elevation comes from the surface ladder and a 1 px hairline, not drop shadows. */
-.identity, .group {
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--surface);
-}
-.identity { padding: 24px; }
-@media (min-width: 1024px) { .identity { padding: 28px; } }
-@media (max-width: 520px) { .identity { padding: 20px; } }
-
-/* ---------- monogram: plain stroke, the 7 s draw/hold/erase loop ---------- */
-.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.mark { display: block; width: 64px; height: 41px; color: var(--mark); }
-.mark .strokes path { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-@media (prefers-reduced-motion: no-preference) {
-  /* Both letters draw together over 1.6 s at one pen speed (dash lengths in user units), hold, erase over 1 s
-     from the start of each stroke, a 0.4 s beat, redraw. Monogram.tsx adds .looping only once the animation
-     clock is running. Dash = gap = --len, so no zero-length dash touches a path end (no round-cap dots).
-     --back is spelled out: calc(var(--len) * -1) on a unitless number is invalid for stroke-dashoffset in
-     Chromium (NaN) and Firefox (dropped). */
-  .mark .strokes path:first-child { --len: 140; --back: -140; }
-  .mark .strokes path:last-child { --len: 160; --back: -160; }
-  .mark.looping .strokes path { stroke-dasharray: var(--len); animation: ag-loop 7s 0.15s infinite both; }
-  @keyframes ag-loop {
-    0% { stroke-dashoffset: var(--len); animation-timing-function: var(--ease-io); }
-    22.86%, 80% { stroke-dashoffset: 0; animation-timing-function: var(--ease-io); }
-    94.29%, 100% { stroke-dashoffset: var(--back); }
-  }
-  /* Pause control: stop the loop with the mark fully drawn (not frozen mid-erase). */
-  :root[data-motion="paused"] .mark.looping .strokes path { animation: none; stroke-dasharray: none; }
-}
-
 /* ---------- identity ---------- */
+.mark { display: block; width: 52px; height: 33px; color: var(--mark); }
+.mark path { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+/* The longest word, "Abhinesh", is 3.88 em in Geist Light (3.92 em in the fallback), so at most 1/4.2 of the column:
+   with a large browser font on a phone (200% text at 320 px asked for 96 px in a 288 px column) the name shrinks to
+   fit instead of scrolling sideways or breaking inside a word. At default text sizes the display size always wins. */
 .name {
-  margin: 24px 0 0;
+  margin: 28px 0 0;
   font-size: var(--fs-display);
+  font-size: min(var(--fs-display), 100cqi / 4.2);
   line-height: 1;
-  font-weight: 600;
-  letter-spacing: -0.045em;
+  font-weight: 300;
+  letter-spacing: -0.04em;
 }
-.name .line { display: block; }
-.name .line + .line { color: var(--muted); }
-.name .ch { display: inline-block; }
-.role { margin: 16px 0 0; max-width: 42ch; color: var(--muted); font-size: var(--fs-md); line-height: 1.6; }
+.name > span { display: block; }
+/* Measures are in rem, not ch: a ch is the width of the current font's "0", so the fallback font gave the line a
+   different measure than the web font and it rewrapped at the swap (30rem is the old 40ch in Geist at 18 px). */
+.role { margin: 20px 0 0; max-width: 30rem; font-size: var(--fs-lg); line-height: 1.5; text-wrap: pretty; }
+/* The role sentence is 23.9rem long on one line in Geist, 24rem in the Segoe fallback and about 25.1rem in the Arial
+   one, so in a column between them it took one line in one font and two in another, and the font swap moved
+   everything under it 27 px (WebKit at 414 px). Under 25.5rem of column (a container query in rem, so at any text
+   size) it always takes two lines; from 25.5rem up it always fits on one. */
+@container (width < 25.5rem) { .role { max-width: 22rem; } }
 .status {
-  display: inline-flex; align-items: center; gap: 8px;
-  margin: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--hair); border-radius: 6px;
+  margin: 12px 0 0; max-width: 100%;
   color: var(--muted);
-  font: 500 var(--fs-xs)/1.2 var(--font-code);
-  white-space: nowrap;
-}
-.dot { position: relative; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--status); }
-@media (prefers-reduced-motion: no-preference) {
-  .dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--status); animation: ping 2.4s var(--ease-out) infinite; }
-  @keyframes ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3.2); opacity: 0; } }
-  :root[data-motion="paused"] .dot::after { animation: none; opacity: 0; }
+  font: 400 var(--fs-sm)/1.4 var(--font-code);
+  text-wrap: balance;
 }
 
-/* ---------- command bar (components/CommandPalette.tsx) ---------- */
-/* Opens the command menu. The typed text is decorative (aria-hidden); the button's name is "Open command menu".
-   Children ignore the pointer: the typed text redraws every 70 ms, and a redraw between mousedown and mouseup
-   would drop the click (lessons.md, 2026-10-17). */
-.cmd {
-  margin-top: 20px;
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  min-height: 44px; padding: 0 10px 0 12px;
-  border: 1px solid var(--hair); border-radius: var(--r-row);
-  background: var(--bg); color: var(--muted);
-  font: 400 var(--fs-sm)/1 var(--font-code);
-  text-align: left; cursor: pointer;
-  transition: border-color 0.2s;
+/* Rotating roles (components/RoleCycle.tsx): the phrases share one grid cell, so the line keeps the size of the
+   longest and nothing moves when it changes. The leaving phrase eases in and up, the next eases out from below.
+   Pause has its own column beside the phrase's first line: the text column is as wide as the longest phrase when
+   there is room, and narrower when not. When the phrases would wrap to different numbers of lines, RoleCycle narrows
+   .slots (a measured max-width) until they all take the same number, so none leaves an empty line.
+   Narrow column (under 14rem, a container query in rem, so it follows the browser's text size: only large text on a
+   phone gets there, e.g. 150% at 320 px or 200% below 480 px): beside Pause, a long word ("Orchestrating") ran under
+   it and the phrases could not share a line count. Pause moves under the phrase, the phrase gets the full width, and
+   if the phrases still can't share a line count (data-fit="uneven") each one sits on the box's last line, so the
+   spare line is above the phrase (spacing after the role line), never between the phrase and its Pause.
+   Tests sweep 100-200% text at 320-416 px with and without the web fonts, in all three engines. */
+.roles { max-width: 30rem; container: roles / inline-size; }
+.roles-row {
+  display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start;
+  align-items: baseline; column-gap: 1.25rem;
 }
-.cmd > * { pointer-events: none; }
-.cmd:hover { border-color: var(--border); }
-.cmd .typed { color: var(--text); font-weight: 500; white-space: pre; }
-.cmd .caret { width: 7px; height: 16px; background: var(--accent); }
-.cmd kbd { margin-left: auto; }
-@media (prefers-reduced-motion: no-preference) {
-  .cmd .caret { animation: caret 1s steps(1) infinite; }
-  @keyframes caret { 50% { transform: scaleY(0); } }
-  :root[data-motion="paused"] .cmd .caret { animation: none; }
+/* Beside the phrase, Pause's 32 px box reached about a pixel above the phrase's first line, by an amount that rounds to
+   0 or 1 px with the font's metrics, so the roles box was 54 or 55 px tall depending on which font had loaded (Firefox
+   moved the page 1 px at the swap). An 8 px negative margin top and bottom keeps Pause on the baseline but out of the
+   row's height, so the box is always a whole number of the phrase's lines. Under the phrase (below) it is 0. */
+.roles-row .tool { margin-block: -8px; }
+@container roles (width < 14rem) {
+  .roles-row { grid-template-columns: minmax(0, 1fr); }
+  .roles .tool { justify-self: start; margin-block: 0; }
+  .roles[data-fit="uneven"] .slots > span { align-self: end; }
+}
+.cycle { margin: 0; min-width: 0; font-size: var(--fs-lg); line-height: 1.5; }
+.slots { display: grid; }
+.slots > span {
+  grid-area: 1 / 1;
+  opacity: 0; translate: 0 0.35em;
+  user-select: none; pointer-events: none;
+  text-wrap: pretty;
+}
+.slots > span[data-slot="on"] {
+  opacity: 1; translate: 0 0;
+  user-select: text; pointer-events: auto;
+  transition: opacity 0.42s var(--ease-out) 0.12s, translate 0.42s var(--ease-out) 0.12s;
+}
+.slots > span[data-slot="out"] {
+  translate: 0 -0.35em;
+  transition: opacity 0.18s var(--ease-in), translate 0.18s var(--ease-in);
 }
 
 /* ---------- actions ---------- */
-.ctas { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; }
-.cta, .pill {
-  min-height: 44px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  padding: 0 18px;
-  border-radius: var(--r-btn);
-  font: 600 var(--fs-sm)/1 var(--font-code);
+.ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 28px; }
+.pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn {
+  min-height: 48px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 22px;
+  border: 1px solid var(--border);
+  background: transparent; color: var(--text);
+  font: 500 var(--fs-sm)/1 var(--font-code);
   text-decoration: none;
   cursor: pointer;
+  /* The press sinks with an ease-in and springs back with a slight overshoot. */
+  transition: transform 0.28s var(--ease-spring), border-color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
 }
-/* View resume: a solid fill (Raycast/Vercel primary) inside the portfolio's travelling border (abhinesh.codes
-   "Download Resume" .btn-glow): a conic layer ROTATES behind a 1 px-inset fill (compositor-only). The fill is
-   its own pseudo-layer above the ring, so the label always sits on a solid colour (lessons.md, 2026-10-12). */
-.cta {
-  position: relative; isolation: isolate; overflow: hidden;
-  background: rgb(var(--dot) / 0.16); /* ring track: shows only as the 1 px edge */
-  color: var(--on-cta);
-  /* Magnetic (components/PointerFx.tsx sets --mx/--my while the pointer is near) plus the hover lift. */
-  transform: translate(var(--mx, 0px), calc(var(--my, 0px) - var(--lift, 0px)));
-  transition: transform 0.35s var(--ease);
+.btn:hover { border-color: var(--text); }
+.btn:active { transform: scale(0.97); transition-duration: 0.08s; transition-timing-function: var(--ease-in); }
+.btn.primary { background: var(--cta); color: var(--on-cta); border-color: var(--cta); }
+.btn.primary:hover { border-color: var(--accent); }
+/* Quiet text buttons (Copy email, Pause, Retrain, the footer tools): mono, muted, a rule-coloured underline. */
+.tool {
+  min-height: 44px; padding: 0;
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 0; background: none; color: var(--muted);
+  font: 400 var(--fs-sm)/1 var(--font-code);
+  text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 5px;
+  cursor: pointer;
+  transition: opacity 0.3s var(--ease-out), color 0.2s var(--ease-out), text-decoration-color 0.2s var(--ease-out);
 }
-.cta::before {
-  content: ""; position: absolute; z-index: -2; pointer-events: none;
-  left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px 0 0 -260px; /* covers the button's diagonal */
-  background: conic-gradient(transparent 0deg 250deg, var(--wipe) 300deg, var(--accent) 330deg, transparent 360deg);
-  will-change: transform;
+.tool:hover { color: var(--text); text-decoration-color: var(--text); }
+.tool kbd { text-decoration: none; }
+/* Without JavaScript these buttons (Copy email, Retrain, Theme, QR code, Commands) would do nothing: hidden, and out
+   of the accessibility tree, until React hydrates the page (components/HydrationMark.tsx sets data-hydrated).
+   visibility keeps their boxes, so they fade in without moving anything. Pause has its own rule below. */
+:root:not([data-hydrated]) .tool { visibility: hidden; opacity: 0; }
+/* Pause is the roles' own control, so it sits on their baseline and only shows when they can move. It is 32 px tall to
+   sit on the text's line; on touch screens an invisible layer grows its hit area to 44 x 50 px (6 px above and
+   below, 8 px to the left, where nothing else is interactive) without changing how it looks. */
+.roles .tool { min-height: 32px; min-width: 6ch; } /* "Resume" in mono: Pause and Resume take the same column */
+/* Without JavaScript Pause would do nothing: hidden (and out of the accessibility tree) until RoleCycle hydrates and
+   sets data-ready. visibility keeps its box, so it fades in without moving anything. */
+.roles .tool { visibility: hidden; opacity: 0; }
+.roles[data-ready] .tool {
+  visibility: visible; opacity: 1;
+  transition: opacity 0.3s var(--ease-out), color 0.2s var(--ease-out), text-decoration-color 0.2s var(--ease-out);
 }
-.cta::after {
-  content: ""; position: absolute; inset: 1px; z-index: -1; border-radius: 7px; pointer-events: none;
-  background: var(--cta);
+@media (pointer: coarse) {
+  .roles .tool { position: relative; }
+  .roles .tool::after { content: ""; position: absolute; inset: -6px 0 -6px -8px; }
 }
-.cta:hover { --lift: 2px; }
-.cta:active { --lift: 0px; }
-@media (prefers-reduced-motion: no-preference) {
-  .cta::before { animation: orbit 4s linear infinite; }
-  @keyframes orbit { to { transform: rotate(360deg); } }
-  :root[data-motion="paused"] .cta::before { animation-play-state: paused; }
-}
-/* Secondary actions: plain outline buttons. */
-.pill {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  transition: border-color 0.2s, transform 0.2s var(--ease);
-}
-.pill:hover { border-color: var(--text); }
-.pill.small { min-height: 36px; padding: 0 10px; font-size: var(--fs-xs); font-weight: 500; }
-:root[data-motion="paused"] .cta { transform: none; }
-
-/* ---------- featured sheet ---------- */
-/* .shell carries the pointer tilt (PointerFx sets --tx/--ty from -1 to 1); .feat is the sheet. A short run of
-   the accent travels round its 1 px edge: a conic layer rotates behind a 1 px-inset surface fill. */
-.shell { position: relative; }
-.feat {
-  position: relative; isolation: isolate; overflow: hidden;
-  padding: 24px;
-  border-radius: var(--r-card);
-  background: var(--hair); /* the edge colour; the ::after fill covers all but 1 px */
-}
-.feat::before {
-  content: ""; position: absolute; z-index: -2; pointer-events: none;
-  left: 50%; top: 50%; width: 1400px; height: 1400px; margin: -700px 0 0 -700px;
-  background: conic-gradient(transparent 0deg 300deg, var(--accent) 340deg, transparent 352deg);
-  will-change: transform;
-}
-.feat::after {
-  content: ""; position: absolute; inset: 1px; z-index: -1; border-radius: 11px; pointer-events: none;
-  background: var(--surface);
-}
-.feat .kicker { margin: 0 0 12px; font: 500 var(--fs-xs)/1.3 var(--font-code); color: var(--accent); }
-.feat h2 { margin: 0 0 6px; font-size: var(--fs-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
-.feat p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; max-width: 60ch; }
-.stack { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
-.stack li { padding: 6px 8px; border-radius: 6px; background: var(--raised); color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); }
-.feat-links { display: flex; gap: 20px; margin-top: 14px; }
-.feat-links a {
-  min-height: 32px;
-  display: inline-flex; align-items: center; gap: 6px;
-  font-weight: 500; font-size: var(--fs-sm);
-  text-decoration: none;
-}
-.feat-links a:hover { color: var(--accent); }
-.feat-links svg { transition: transform 0.25s var(--ease); }
-.feat-links a:hover svg { transform: translate(2px, -2px); }
-@media (prefers-reduced-motion: no-preference) {
-  .feat::before { animation: orbit 6s linear infinite; }
-  :root[data-motion="paused"] .feat::before { animation: none; }
-  .tilt {
-    transform: perspective(1000px) rotateX(calc(var(--ty, 0) * -4deg)) rotateY(calc(var(--tx, 0) * 5deg));
-    transition: transform 0.6s var(--ease);
-  }
-  .tilt .feat h2, .tilt .feat .stack, .tilt .feat-links { transition: transform 0.6s var(--ease); }
-  .tilt .feat h2 { transform: translate(calc(var(--tx, 0) * 5px), calc(var(--ty, 0) * 3px)); }
-  .tilt .feat .stack, .tilt .feat-links { transform: translate(calc(var(--tx, 0) * 3px), calc(var(--ty, 0) * 2px)); }
-  :root[data-motion="paused"] .tilt,
-  :root[data-motion="paused"] .tilt .feat h2,
-  :root[data-motion="paused"] .tilt .feat .stack,
-  :root[data-motion="paused"] .tilt .feat-links { transform: none; }
+/* With JavaScript off for good (not merely not hydrated yet) no tool will ever appear, so its kept box was only empty
+   space: 52 px under Email at 320 px, where Copy email wraps to its own line. scripting: none matches only then, so a
+   page that is still loading its scripts keeps the boxes above and hydration moves nothing. Browsers without the
+   media feature keep the boxes. Docs: https://developer.mozilla.org/en-US/docs/Web/CSS/@media/scripting */
+@media (scripting: none) {
+  .tool { display: none; }
 }
 
-/* ---------- link groups ---------- */
-#links { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 720px) { #links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.group { padding: 6px 12px; }
-.group-h { margin: 10px 8px 4px; font: 500 var(--fs-xs)/1 var(--font-code); color: var(--muted); }
-/* minmax(0, 1fr) lets rows shrink below their content width so long handles ellipsize at 320 px. */
-.links { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-.links li + li { border-top: 1px solid var(--hair); }
+/* ---------- the figure (components/Field.tsx) ---------- */
+.fig { margin: 0; border-top: 1px solid var(--text); padding-top: 12px; }
+.fig-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px;
+  color: var(--muted); font: 400 var(--fs-xs)/1.4 var(--font-code);
+}
+.fig-head b { color: var(--text); font-weight: 500; }
+/* The counter's box is the width of its longest text ("step 160 of 160", 15 mono characters), right-aligned, so it
+   never moves as the digits grow. With very large text on a phone it wraps under the label, still at the right
+   edge, and never asks for more than the line (it made the page scroll sideways at 200% text). */
+.fig-step { min-width: min(15ch, 100%); margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+/* The canvases get their box from CSS before any script runs, so drawing never moves the page. */
+.stage { position: relative; aspect-ratio: 4 / 3; margin-top: 8px; }
+@media (min-width: 1024px) { .stage { aspect-ratio: 3 / 2; } }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.loss { display: block; width: 100%; height: 72px; margin-top: 8px; border-top: 1px solid var(--rule); }
+.fig figcaption {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px;
+  margin-top: 8px;
+  color: var(--muted); font-size: var(--fs-sm); line-height: 1.5;
+}
+.fig figcaption p { margin: 0; max-width: 32.5rem; text-wrap: pretty; } /* the old 56ch in Geist at 14 px, in rem */
+/* Every run's sentence has the same characters (a unit test checks); tabular digits give it the same width too, so a
+   Retrain's new numbers never rewrap the caption. */
+.fig .result { font-variant-numeric: tabular-nums; }
+
+/* ---------- links and project ---------- */
+/* Two link columns only when the column holding them has room for every handle (a container query, R2). */
+.more { container: more / inline-size; }
+#links { display: grid; gap: 24px 32px; grid-template-columns: minmax(0, 1fr); }
+@container more (min-width: 26rem) { #links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.label { margin: 0 0 4px; color: var(--muted); font: 400 var(--fs-xs)/1.3 var(--font-code); }
+.links { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); display: grid; grid-template-columns: minmax(0, 1fr); }
+.links li { border-bottom: 1px solid var(--rule); }
 .link {
-  position: relative;
   min-height: 48px;
   display: flex; align-items: center; gap: 12px;
-  padding: 0 8px;
-  text-decoration: none;
-  font-weight: 500;
+  text-decoration: none; font-weight: 500;
+  transition: color 0.2s var(--ease-out);
 }
-/* A 2 px accent bar grows on hover or keyboard focus; the arrow nudges toward the destination. */
-.link::before {
-  content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px;
-  background: var(--accent);
-  transform: scaleY(0);
-  transition: transform 0.25s var(--ease);
-}
-.link:hover::before, .link:focus-visible::before { transform: scaleY(1); }
-.lname { transition: transform 0.25s var(--ease); }
-.link:hover .lname, .link:focus-visible .lname { transform: translateX(4px); }
+.lname { flex: none; }
 .handle {
   margin-left: auto; min-width: 0;
   color: var(--muted);
   font: 400 var(--fs-xs)/1 var(--font-code);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  transition: color 0.2s var(--ease-out);
 }
-.go { flex: none; color: var(--muted); transition: transform 0.25s var(--ease), color 0.25s; }
-.link:hover .go, .link:focus-visible .go { color: var(--accent); transform: translate(2px, -2px); }
-
-/* ---------- tools (inside the identity sheet) ---------- */
-/* A quiet toolbar of borderless buttons so utilities never compete with View resume and Email. */
-.tools { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--hair); }
-.tool-row, .prefs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.prefs { margin-top: 4px; }
-.tools .pill.small { border-color: transparent; background: transparent; color: var(--muted); }
-.tools .pill.small:hover { background: var(--raised); color: var(--text); }
-.toast:empty { min-height: 0; margin: 0; }
-.toast { min-height: 20px; margin: 6px 4px 0; font: 400 var(--fs-xs)/1.4 var(--font-code); color: var(--status); }
-.toast[data-kind="error"] { color: var(--text); }
-.modes { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--hair); border-radius: var(--r-btn); }
-.modes button, .motion {
-  min-height: 32px; min-width: 44px; padding: 0 10px;
-  border: 0; border-radius: 6px;
-  background: transparent; color: var(--muted);
-  font: 500 var(--fs-xs)/1 var(--font-code);
-  cursor: pointer;
+.link:hover, .link:hover .handle { color: var(--accent); }
+.feat { margin-top: 32px; }
+.feat h3 { margin: 0; font-size: var(--fs-xl); line-height: 1.3; font-weight: 500; letter-spacing: -0.02em; }
+.feat p { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; max-width: 34.75rem; text-wrap: pretty; }
+.feat .feat-stack { font: 400 var(--fs-xs)/1.6 var(--font-code); }
+.feat-links { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 4px; }
+.feat-links a {
+  min-height: 44px; display: inline-flex; align-items: center;
+  color: var(--accent); font-weight: 500; font-size: var(--fs-sm);
 }
-.modes button:hover, .motion:hover { color: var(--text); }
-.modes button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
-.motion { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
-.motion[aria-pressed="true"] { color: var(--text); }
+.feat-links a:hover { text-decoration-thickness: 2px; }
+/* Balanced (not just pretty) so no engine leaves one word alone on the last line. */
+.skills { margin: 8px 0 0; max-width: 27rem; color: var(--muted); font: 400 var(--fs-xs)/1.6 var(--font-code); text-wrap: balance; }
 
 /* ---------- footer ---------- */
 .foot {
-  display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center;
-  padding: 12px 14px;
-  border-radius: var(--r-btn);
-  background: var(--bg); /* solid, so the network never runs under the text */
-  color: var(--muted);
-  font: 400 var(--fs-xs)/1.6 var(--font-code);
+  display: flex; flex-wrap: wrap; gap: 0 24px; align-items: center;
+  border-top: 1px solid var(--rule); padding-top: 12px;
+  color: var(--muted); font: 400 var(--fs-xs)/1.6 var(--font-code);
 }
-.fine { margin: 0; }
-.fine a { text-underline-offset: 3px; }
-.hint { margin: 0; }
-/* Touch screens have no Ctrl K: the hint would only be noise there (the command bar still opens the menu). */
-@media (pointer: coarse) { .hint, .cmd kbd { display: none; } }
+.fine { margin: 0 auto 0 0; padding: 6px 0; }
+.foot .tool { min-height: 32px; font-size: var(--fs-xs); }
+/* Touch screens have no Ctrl/Cmd K: the keycap would only be noise there. */
+@media (pointer: coarse) { .foot kbd { display: none; } }
+/* The copy-email message: a fixed note over the bottom of the viewport, so it never moves the page. Empty, it has
+   no box but stays in the accessibility tree (a live region must exist before its message arrives). */
+.toast {
+  position: fixed; z-index: 4; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 32px);
+  margin: 0; padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: var(--bg); color: var(--text);
+  font: 400 var(--fs-xs)/1.4 var(--font-code);
+  text-wrap: pretty;
+}
+.toast:empty { padding: 0; border: 0; }
 
-/* ---------- skills strip ---------- */
-/* The list is read once by screen readers; the moving copy is aria-hidden. Pause stops it (WCAG 2.2.2). */
-.ticker {
-  position: relative; z-index: 1;
-  margin-top: 32px;
-  border-block: 1px solid var(--hair);
-  background: var(--surface);
-  overflow: hidden; white-space: nowrap;
-  font: 400 var(--fs-xs)/1 var(--font-code);
-  color: var(--muted);
-}
-.ticker ul { display: inline-flex; margin: 0; padding: 0; list-style: none; }
-.ticker li { padding: 14px 20px; }
-.ticker li::before { content: "+"; margin-right: 10px; color: var(--accent); }
-.ticker .run { display: inline-flex; }
+/* ---------- motion ---------- */
+/* One entrance: the name rises into place. It only MOVES (no opacity, no masks), so content never waits on the
+   animation clock, which a cold browser start was measured to stall for 1-3 s; if it is still stalled two frames
+   in, components/Field.tsx sets data-entrance="settled" and the entrance is dropped. */
 @media (prefers-reduced-motion: no-preference) {
-  .ticker .run { animation: ticker 36s linear infinite; }
-  @keyframes ticker { to { transform: translateX(-50%); } }
-  :root[data-motion="paused"] .ticker .run { animation-play-state: paused; }
+  .name > span { animation: rise 0.8s var(--ease-out) backwards; }
+  .name > span + span { animation-delay: 60ms; }
+  @keyframes rise { from { transform: translateY(12px); } }
+  :root[data-entrance="settled"] .name > span { animation: none; }
 }
 
 /* ---------- dialogs: QR code and command menu ---------- */
+/* Both dialogs live in the footer's markup: reset its small mono type to the page's body type. */
 .qr-dialog, .palette {
-  border: 1px solid var(--hair);
-  border-radius: var(--r-card);
-  background: var(--surface);
+  border: 1px solid var(--border);
+  background: var(--bg);
   color: var(--text);
+  font: 400 var(--fs-md)/1.5 var(--font-sans);
 }
 .qr-dialog::backdrop, .palette::backdrop { background: rgb(0 0 0 / 0.55); }
 .qr-dialog { width: min(340px, calc(100vw - 32px)); padding: 24px; text-align: center; }
-.qr-dialog h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 600; }
-.qr-frame { display: inline-block; padding: 12px; background: #ffffff; border-radius: 10px; }
+.qr-dialog h2 { margin: 0 0 16px; font-size: var(--fs-lg); font-weight: 500; }
+.qr-frame { display: inline-block; padding: 12px; background: #ffffff; }
 .qr-frame img { display: block; width: 220px; height: 220px; }
 .qr-url { margin: 12px 0 16px; font: 400 var(--fs-sm)/1.4 var(--font-code); }
-.qr-dialog .pill { width: 100%; }
+.qr-dialog .btn { width: 100%; }
 
 /* Command menu: native <dialog> (focus containment and Escape) holding a WAI-ARIA APG combobox and listbox. */
 .palette { width: min(560px, calc(100vw - 32px)); padding: 0; margin-top: 14vh; }
-.palette-in { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--hair); color: var(--muted); }
+.palette-in { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--rule); color: var(--muted); }
 .palette-in:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
 .palette input {
   flex: 1; min-width: 0; min-height: 52px;
@@ -482,23 +442,48 @@ kbd {
 }
 .palette input:focus { outline: none; }
 .palette input::placeholder { color: var(--muted); opacity: 1; }
-.palette [role="listbox"] { max-height: min(340px, 50vh); overflow: auto; margin: 0; padding: 6px; list-style: none; }
+/* Touch: a Close button in place of the Esc keycap (fine pointers keep the keycap). */
+.palette-close {
+  display: none; flex: none;
+  min-height: 44px; min-width: 44px; margin-right: -6px; padding: 0 10px;
+  border: 0;
+  background: transparent; color: var(--text);
+  font: 500 var(--fs-sm)/1 var(--font-code);
+  cursor: pointer;
+}
+.palette-close:hover { background: var(--tint); }
+@media (pointer: coarse) {
+  .palette-in kbd { display: none; }
+  .palette-close { display: inline-flex; align-items: center; justify-content: center; }
+}
+.palette [role="listbox"] { max-height: min(340px, 50vh); overflow: auto; margin: 0; padding: 6px; }
+.palette [role="group"] { margin: 0; padding: 0; list-style: none; }
+.palette [role="group"] + [role="group"] { margin-top: 4px; }
+.palette-group { padding: 10px 12px 6px; color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); }
+/* On a narrow menu the detail (a hostname, a repo) gives way first and ellipsizes; when even the label alone
+   doesn't fit (a large browser font), the label column shrinks to its longest word and the label wraps. */
 .palette [role="option"] {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center;
-  min-height: 44px; padding: 0 12px;
-  border-radius: var(--r-btn);
+  display: grid; grid-template-columns: minmax(auto, max-content) minmax(0, 1fr); gap: 12px; align-items: center;
+  min-height: 44px; padding: 6px 12px;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.palette [role="option"] .detail { color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); }
-.palette [role="option"][aria-selected="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
-.palette .empty { padding: 16px 12px; color: var(--muted); font-size: var(--fs-sm); }
-.palette-hint { display: flex; gap: 16px; margin: 0; padding: 10px 14px; border-top: 1px solid var(--hair); color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); }
+.palette [role="option"] .detail {
+  justify-self: end; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 400 var(--fs-xs)/1.3 var(--font-code);
+}
+/* Selected: a tint plus a full 1 px accent outline (5:1+ on the tint), so the state never rests on the tint alone
+   (--border was 2.8:1 on the light tint). */
+.palette [role="option"][aria-selected="true"] { background: var(--tint); outline: 1px solid var(--accent); outline-offset: -1px; }
+.palette .empty { display: block; padding: 16px 12px; color: var(--muted); font-size: var(--fs-sm); }
+.palette-hint { display: flex; gap: 16px; margin: 0; padding: 10px 14px; border-top: 1px solid var(--rule); color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); }
 @media (pointer: coarse) { .palette-hint { display: none; } }
 
 /* ---------- resume viewer (app/resume) ---------- */
-/* Precision chrome: a floating hairline toolbar sheet over the dot grid, sentence-case mono readouts, a segmented
-   zoom control, and the page itself as a white sheet with a hairline ring. */
+/* Converged tokens: a square toolbar on the page colour with a 1 px rule, sentence-case mono readouts, a segmented
+   zoom control, and the page itself as a white sheet with a 1 px rule. */
 .viewer-page { position: relative; z-index: 1; }
 .viewer { display: flex; flex-direction: column; height: 100dvh; }
 .viewer-bar {
@@ -506,8 +491,8 @@ kbd {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
   margin: 12px 12px 0;
   padding: 8px 8px 8px 8px;
-  border: 1px solid var(--hair); border-radius: var(--r-card);
-  background: var(--surface);
+  border: 1px solid var(--rule);
+  background: var(--bg);
 }
 .viewer-title {
   margin: 0; flex: 1 1 auto; min-width: 0;
@@ -518,64 +503,107 @@ kbd {
 .viewer-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 400 var(--fs-xs)/1 var(--font-code); letter-spacing: 0; }
 .viewer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .readout { font: 400 var(--fs-xs)/1.3 var(--font-code); color: var(--muted); }
-.zoom { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--hair); border-radius: var(--r-btn); background: var(--bg); }
+.zoom { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--rule); background: var(--bg); }
 .zoom-level { min-width: 48px; text-align: center; color: var(--text); font: 500 var(--fs-xs)/1 var(--font-code); }
 .vbtn {
   min-height: 44px; min-width: 44px;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   padding: 0 14px;
-  border: 1px solid var(--border); border-radius: var(--r-btn);
-  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--bg); color: var(--text);
   font: 600 var(--fs-sm)/1 var(--font-code); text-decoration: none;
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s, transform 0.2s var(--ease);
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s var(--ease-out);
 }
-.vbtn:hover:not(:disabled) { border-color: var(--text); }
-.vbtn:active:not(:disabled) { transform: scale(0.97); }
+.vbtn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--text); }
+.vbtn:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.97); }
 .vbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* aria-disabled buttons keep focus at a limit, so only their content dims: the focus ring stays at full strength. */
+.vbtn[aria-disabled="true"] { cursor: not-allowed; }
+.vbtn[aria-disabled="true"] > * { opacity: 0.45; }
 .vbtn.ghost { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; }
-.vbtn.ghost:hover { border-color: transparent; background: var(--raised); color: var(--text); }
+.vbtn.ghost:hover { border-color: transparent; background: var(--tint); color: var(--text); }
 .vbtn.icon { min-width: 36px; min-height: 36px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
-.vbtn.icon:hover:not(:disabled) { border-color: transparent; background: var(--raised); color: var(--text); }
+.vbtn.icon:hover:not(:disabled, [aria-disabled="true"]) { border-color: transparent; background: var(--tint); color: var(--text); }
 .vbtn.primary { background: var(--cta); color: var(--on-cta); border-color: transparent; }
 .vbtn.primary:hover:not(:disabled) { border-color: transparent; transform: translateY(-1px); }
+/* position: relative keeps the absolutely positioned screen-reader text inside the scroller; without it, page 2's
+   text sat outside and made the whole document scroll. */
 .viewer-scroll {
+  position: relative;
   flex: 1; overflow: auto;
   padding: 24px 16px 48px;
   overscroll-behavior: contain;
 }
 .viewer-scroll:focus-visible { outline-offset: -3px; }
+.viewer-handoff { display: none; }
 .pdf-stack { display: grid; justify-items: center; gap: 24px; min-width: min-content; }
-.pdf-page { margin: 0; display: grid; justify-items: center; gap: 10px; }
+.pdf-page { position: relative; margin: 0; display: grid; justify-items: center; gap: 10px; }
+/* The sheet holds the page's layers; its size and --total-scale-factor (CSS px per PDF point) come from the viewer. */
+.pdf-sheet { position: relative; }
 .pdf-canvas {
-  display: block; max-width: none;
+  display: block; width: 100%; height: 100%; max-width: none;
   background: #ffffff;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--hair), var(--shadow);
+  box-shadow: 0 0 0 1px var(--rule);
 }
+/* pdf.js text layer: transparent text runs over the canvas so the page can be selected and copied. Adapted from
+   pdfjs-dist 6.4.299 web/pdf_viewer.css (.textLayer), Copyright 2014 Mozilla Foundation, Apache License 2.0. */
+.pdf-text {
+  position: absolute; inset: 0; z-index: 1;
+  /* pdf.js sets a rounded width and height inline; the sheet already has the exact page box, so follow it. */
+  width: 100% !important; height: 100% !important;
+  overflow: clip; opacity: 1; line-height: 1; text-align: initial;
+  letter-spacing: normal; word-spacing: normal;
+  -webkit-text-size-adjust: none; text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-text :is(span, br) {
+  position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%;
+  -webkit-user-select: text; user-select: text;
+}
+.pdf-text > span {
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--min-font-size-inv));
+}
+.pdf-text ::selection { background: rgb(47 84 235 / 0.25); color: transparent; }
+.pdf-text br::selection { background: transparent; }
+.pdf-text .endOfContent {
+  display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default;
+  -webkit-user-select: none; user-select: none;
+}
+.pdf-text.selecting .endOfContent { top: 0; }
+/* Reading layer: page text for screen readers (visually hidden) and the PDF's links as real anchors over the page.
+   The page is always white, so the link ring is a fixed blue (5.9:1 on white) in both themes. */
+.pdf-read { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.pdf-link { position: absolute; pointer-events: auto; }
+.pdf-link:hover { background: rgb(47 84 235 / 0.12); }
+.pdf-link:focus-visible { outline: 2px solid #2f54eb; outline-offset: 1px; }
 .pdf-skeleton {
-  max-width: 100%; aspect-ratio: 1 / 1.414;
-  border-radius: 6px;
-  border: 1px solid var(--hair);
-  background: linear-gradient(100deg, var(--raised) 30%, var(--surface) 50%, var(--raised) 70%) 0 0 / 300% 100%;
+  /* Same box the page will get (fit width, capped at MAX_PAGE_WIDTH in ResumeViewer.tsx), so nothing shifts. */
+  width: min(100%, 860px); aspect-ratio: 1 / 1.414;
+  border: 1px solid var(--rule);
+  background: linear-gradient(100deg, var(--tint) 30%, var(--bg) 50%, var(--tint) 70%) 0 0 / 300% 100%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pdf-skeleton { animation: shimmer 1.6s linear infinite; }
+  .pdf-skeleton { animation: shimmer 1.6s var(--ease-in-out) infinite; }
   @keyframes shimmer { to { background-position: -150% 0; } }
 }
 .viewer-error {
   max-width: 460px; margin: 12vh auto 0; padding: 24px;
-  border: 1px solid var(--hair); border-radius: var(--r-card); background: var(--surface);
+  border: 1px solid var(--rule); background: var(--bg);
 }
 .viewer-error .kicker { margin: 0 0 12px; font: 500 var(--fs-xs)/1.3 var(--font-code); color: var(--accent); }
 .viewer-error h2 { margin: 0 0 6px; font-size: var(--fs-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
-.viewer-error p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; }
+.viewer-error p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; text-wrap: pretty; }
 .viewer-error-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-/* The footer under the pages sits on the solid page colour (a chip), never straight on the dot grid. */
 .viewer-foot {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px;
   margin: 0; padding: 6px 12px;
-  border-radius: var(--r-btn);
   background: var(--bg);
 }
 .viewer-foot a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-weight: 500; font-size: var(--fs-sm); text-underline-offset: 4px; }
@@ -583,15 +611,35 @@ kbd {
 .viewer-keys { color: var(--muted); font: 400 var(--fs-xs)/1.6 var(--font-code); }
 @media (pointer: coarse) { .viewer-keys { display: none; } }
 .viewer-noscript { margin: 24px 16px; }
-/* Phones: two rows. Row 1 = back + title, row 2 = page readout, zoom, download (icon-only, named via aria-label). */
+/* Phones: two rows. Row 1 = back (icon, named via aria-label) + title + page readout; row 2 = zoom + Download,
+   which keeps its word. The hand-off to the phone's PDF viewer leads the scroll area. */
 @media (max-width: 560px) {
-  .viewer-bar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 8px 8px 0; padding: 6px; }
-  .vbtn span { display: none; }
-  .viewer-tools { grid-column: 1 / -1; flex-wrap: nowrap; justify-content: space-between; gap: 6px; padding: 0 4px 2px; }
+  .viewer-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 6px; margin: 8px 8px 0; padding: 6px; }
+  .viewer-bar .vbtn.ghost span { display: none; }
+  .viewer-tools { display: contents; }
+  .viewer-tools > .readout { grid-row: 1; grid-column: 3; justify-self: end; padding-right: 4px; }
+  .viewer-tools > .zoom { grid-row: 2; grid-column: 1 / 3; justify-self: start; }
+  .viewer-tools > .vbtn.primary { grid-row: 2; grid-column: 3; gap: 6px; padding: 0 10px; }
+  .zoom-level { min-width: 44px; }
+  .viewer-handoff {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+    margin: 0 0 16px; padding: 8px 8px 8px 14px;
+    border: 1px solid var(--rule); background: var(--bg);
+    color: var(--muted); font-size: var(--fs-sm); line-height: 1.4;
+  }
+  .viewer-handoff span { flex: 1 1 14ch; }
+}
+/* Short screens (landscape phones, 400% zoom = 320x256): the toolbar scrolls away with the pages instead of
+   holding half the screen. The window scrolls; the viewer still scrolls sideways when zoomed. */
+@media (max-height: 480px) {
+  .viewer { height: auto; min-height: 100dvh; }
+  .viewer-scroll { flex: none; overflow-x: auto; overflow-y: hidden; }
 }
 
 /* ---------- reduced motion ---------- */
+/* Nothing moves: no entrance, no transitions, the roles hold still (RoleCycle stops) so their Pause control goes,
+   and the figure draws its trained end state at once (Field.tsx). */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .motion { display: none; }
+  .roles .tool { display: none; }
 }

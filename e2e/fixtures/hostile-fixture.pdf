@@ -1,0 +1,61 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Length 253 >>
+stream
+BT /F1 24 Tf 72 760 Td (Hostile fixture) Tj ET
+BT /F1 14 Tf 72 700 Td (Safe link) Tj ET
+BT /F1 14 Tf 72 660 Td (Script link) Tj ET
+BT /F1 14 Tf 72 620 Td (Data link) Tj ET
+BT /F1 14 Tf 72 580 Td (Ftp link) Tj ET
+BT /F1 14 Tf 72 540 Td (Phone link) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 696 160 714] /Border [0 0 0] /A << /S /URI /URI (https://example.com/safe) >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 656 160 674] /Border [0 0 0] /A << /S /URI /URI (javascript:void 0) >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 616 160 634] /Border [0 0 0] /A << /S /URI /URI (data:text/html,hello) >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 576 160 594] /Border [0 0 0] /A << /S /URI /URI (ftp://example.com/file) >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Link /Rect [70 536 160 554] /Border [0 0 0] /A << /S /URI /URI (tel:+10000000000) >> >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Link /Rect [400 100 500 120] /Border [0 0 0] /A << /S /URI /URI (mailto:x%E0%A4%A) >> >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000289 00000 n 
+0000000359 00000 n 
+0000000663 00000 n 
+0000000800 00000 n 
+0000000930 00000 n 
+0000001063 00000 n 
+0000001198 00000 n 
+0000001328 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+1459
+%%EOF

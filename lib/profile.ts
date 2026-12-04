@@ -15,9 +15,13 @@ export type LinkGroup = { title: string; links: LinkItem[] };
 
 export const SITE_URL = "https://links.abhinesh.codes";
 
+const UNIVERSITY = "Graphic Era";
+
 export const profile = {
   name: "Abhinesh Gangwar",
-  role: "B.Tech CSE (AI & ML) at Graphic Era",
+  role: `B.Tech CSE (AI & ML) at ${UNIVERSITY}`,
+  /** One name: the page keeps it on one line (app/page.tsx), and the Person schema names it (app/layout.tsx). */
+  university: UNIVERSITY,
   location: "Dehradun, India",
   status: "Open to SWE or ML internships",
   tagline: "Building AI tools and intelligent systems.",
@@ -26,19 +30,32 @@ export const profile = {
   portfolio: "https://abhinesh.codes",
 };
 
-/** The scrolling strip under the page. Every item comes from abhinesh.codes (About: focus and primary stack;
- *  Revlens AI's stack), so the strip never claims a skill the portfolio doesn't. It doesn't follow the featured
- *  project, which can change without this file. */
+/** The rotating second line under the role (components/RoleCycle.tsx). The owner's own phrases, copied from the
+ *  hero of abhinesh.codes (index.html, #typewriter data-roles); the first is the tagline. */
+export const roles = [
+  profile.tagline,
+  "Orchestrating data workflows and APIs.",
+  "Deploying full-stack applications.",
+  "Exploring applied Machine Learning.",
+];
+
+/** The skills sentence under the featured project, written mid-sentence (lower case unless a name). Every item comes
+ *  from abhinesh.codes (About: focus and primary stack; Revlens AI's stack), so it never claims a skill the
+ *  portfolio doesn't. It doesn't follow the featured project, which can change without this file. */
 export const skills = [
   "Python",
   "JavaScript",
   "Node.js",
   "FastAPI",
   "PostgreSQL",
-  "Applied NLP",
+  "applied NLP",
   "API backends",
-  "Full-stack web apps",
+  "full-stack web apps",
 ];
+
+/** "a, b and c" (no serial comma, as in the rest of the copy). */
+export const listText = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
 /** The portfolio's first pinned project, copied from abhinesh.codes/projects.json by scripts/sync-portfolio.mjs
  *  (run on a schedule by .github/workflows/sync-portfolio.yml). Pick it at abhinesh.codes/pick/, not here. */

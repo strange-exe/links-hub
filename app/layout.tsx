@@ -1,9 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, JetBrains_Mono } from "next/font/google";
+import HydrationMark from "@/components/HydrationMark";
+import ThemeColorSync from "@/components/ThemeColorSync";
+import { THEME_COLORS, THEME_MEDIA } from "@/lib/prefs";
 import { SITE_URL, groups, profile } from "@/lib/profile";
 import "./globals.css";
 
 // Display/body: Geist. Labels: JetBrains Mono, the same mono abhinesh.codes uses.
+// Calling the loaders self-hosts and preloads the fonts and emits their @font-face rules. globals.css names the
+// families directly ("Geist", "JetBrains Mono") with its own fallbacks: next/font's automatic fallback is Arial for
+// both, sized by average letter width, which left the mono labels up to 23% wider than JetBrains Mono (Copy email
+// wrapped to its own line on phones until the web font arrived), and its class variables list that fallback second.
+// (adjustFontFallback: false did not stop Turbopack 16.4.6 emitting it, checked in the build output.) The loaders
+// must be assigned to a module-level const, and the variables stay on <html> for anything that wants the plain stack.
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
 
@@ -26,14 +35,28 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#08090a" },
-    { media: "(prefers-color-scheme: light)", color: "#fafafa" },
+    { media: THEME_MEDIA.dark, color: THEME_COLORS.dark },
+    { media: THEME_MEDIA.light, color: THEME_COLORS.light },
   ],
 };
 
-// Runs before first paint so a saved colour mode or paused motion never flashes the wrong state.
-// Constant string with no user data; keys and values match lib/prefs.ts.
-const prefsScript = `try{var d=document.documentElement,t=localStorage.getItem("theme");if(t==="light"||t==="dark")d.dataset.theme=t;if(localStorage.getItem("motion")==="paused")d.dataset.motion="paused"}catch(e){}`;
+// Runs before first paint so a saved colour mode or paused roles never flash the wrong state, and the browser UI
+// colour (theme-color, emitted above this script in <head>) follows a saved mode by switching each meta's media,
+// never its content (see syncThemeColor). Constant string with no user data; keys and values match lib/prefs.ts
+// (setPref / syncThemeColor). scripts/gen-headers.mjs hashes it into the CSP.
+const prefsScript = `try{var d=document.documentElement,t=localStorage.getItem("theme");if(t==="light"||t==="dark"){d.dataset.theme=t;document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.media=(m.content==="${THEME_COLORS.dark}")===(t==="dark")?"all":"not all"})}if(localStorage.getItem("motion")==="paused")d.dataset.motion="paused"}catch(e){}`;
+
+// Starts loading globals.css's metric-matched fallback faces ("Geist Fallback Segoe", "JetBrains Mono Fallback
+// Consolas", ...: local() fonts, no download) before first paint. Firefox only loads a fallback @font-face once the
+// web font before it has failed or arrived, so while the web fonts were on their way it drew the page in the plain
+// system fonts, which wrap differently (Copy email took its own line at 360 px; the swap moved the page 21-53 px).
+// Chromium and WebKit already use them; loading them early is harmless there. This inline script comes after the
+// stylesheet in <head>, so the browser runs it once the stylesheet (and its @font-face rules) has loaded. next/font's
+// own "Geist Fallback" (nothing after the word) is not matched. Constant string, hashed into the CSP like the one above.
+// Without JavaScript, globals.css's body::before/::after runs ask for the same faces, but only from the first layout,
+// so Firefox applies them just after its first paint. Both stay: with the CSS runs alone, Firefox drew its first frames
+// in system fonts and the caption gained a line at 320 px (e2e "web fonts late", 2026-12-04).
+const fallbackFontsScript = `try{document.fonts.forEach(function(f){if(/ Fallback ./.test(f.family))f.load().catch(function(){})})}catch(e){}`;
 
 // Person schema so search engines can link these profiles together.
 const personLd = {
@@ -43,7 +66,7 @@ const personLd = {
   url: SITE_URL,
   email: `mailto:${profile.email}`,
   jobTitle: "Student, B.Tech CSE (AI & ML)",
-  affiliation: { "@type": "CollegeOrUniversity", name: "Graphic Era" },
+  affiliation: { "@type": "CollegeOrUniversity", name: profile.university },
   address: { "@type": "PostalAddress", addressLocality: "Dehradun", addressCountry: "IN" },
   sameAs: groups.flatMap((g) => g.links.map((l) => l.href)),
 };
@@ -67,9 +90,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${geist.variable} ${mono.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: prefsScript }} />
+        <script dangerouslySetInnerHTML={{ __html: fallbackFontsScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(personLd) }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <ThemeColorSync />
+        <HydrationMark />
+        {children}
+      </body>
     </html>
   );
 }

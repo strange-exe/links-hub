@@ -1,65 +1,98 @@
 "use client";
 
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/ssr";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getMotion, setPref } from "@/lib/prefs";
-import { featured, groups, profile } from "@/lib/profile";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getMotion, getReduce, serverReduce, setPref, subscribeReduce } from "@/lib/prefs";
+import { SITE_URL, featured, groups, profile } from "@/lib/profile";
 
 /** Asks FooterTools to run one of its actions, so their feedback (toast, dialog) lives in one place. */
 export const TOOLS_EVENT = "tools:run";
 export type ToolAction = "copy-email" | "qr";
 
-type Command = { id: string; label: string; detail: string } & ({ href: string } | { run: () => void });
+// Listbox groups, in display order. The flat option index (cmd-0, cmd-1...) follows this order, so the arrow keys,
+// Home and End move straight across group boundaries.
+const GROUPS = ["Open", "Profiles", "Actions", "Display"] as const;
+type Group = (typeof GROUPS)[number];
+type Command = { id: string; group: Group; label: string; detail: string } & ({ href: string } | { run: () => void });
 
-const runTool = (action: ToolAction) => window.dispatchEvent(new CustomEvent<ToolAction>(TOOLS_EVENT, { detail: action }));
+export const runTool = (action: ToolAction) => window.dispatchEvent(new CustomEvent<ToolAction>(TOOLS_EVENT, { detail: action }));
+const host = (url: string) => new URL(url).host;
 
+// The detail column always names what a command opens or changes: a page, site or repo, a handle, the address an
+// action uses, or the setting it flips.
 const COMMANDS: Command[] = [
-  { id: "resume", label: "Open resume", detail: "page", href: "/resume/" },
-  { id: "email", label: "Email Abhinesh", detail: profile.email, href: `mailto:${profile.email}` },
-  { id: "copy", label: "Copy email address", detail: "action", run: () => runTool("copy-email") },
-  ...(featured.live ? [{ id: "demo", label: `${featured.title}: live demo`, detail: "project", href: featured.live }] : []),
-  { id: "source", label: `${featured.title}: source`, detail: "project", href: featured.source },
-  ...groups.flatMap((g) => g.links.map((l) => ({ id: l.key, label: l.label, detail: l.handle, href: l.href }))),
-  { id: "qr", label: "Show QR code", detail: "action", run: () => runTool("qr") },
-  { id: "light", label: "Theme: light", detail: "action", run: () => setPref("theme", "light") },
-  { id: "dark", label: "Theme: dark", detail: "action", run: () => setPref("theme", "dark") },
-  { id: "system", label: "Theme: system", detail: "action", run: () => setPref("theme", "system") },
+  { id: "resume", group: "Open", label: "Open resume", detail: "/resume", href: "/resume/" },
+  ...(featured.live
+    ? [{ id: "demo", group: "Open" as const, label: `${featured.title}: live demo`, detail: host(featured.live), href: featured.live }]
+    : []),
+  { id: "source", group: "Open", label: `${featured.title}: source`, detail: new URL(featured.source).pathname.slice(1), href: featured.source },
+  ...groups.flatMap((g) =>
+    g.links.map((l) => ({ id: l.key, group: "Profiles" as const, label: l.label, detail: l.handle, href: l.href })),
+  ),
+  { id: "email", group: "Actions", label: "Email Abhinesh", detail: profile.email, href: `mailto:${profile.email}` },
+  { id: "copy", group: "Actions", label: "Copy email address", detail: profile.email, run: () => runTool("copy-email") },
+  { id: "qr", group: "Actions", label: "Show QR code", detail: host(SITE_URL), run: () => runTool("qr") },
+  { id: "light", group: "Display", label: "Theme: light", detail: "colour mode", run: () => setPref("theme", "light") },
+  { id: "dark", group: "Display", label: "Theme: dark", detail: "colour mode", run: () => setPref("theme", "dark") },
+  { id: "system", group: "Display", label: "Theme: system", detail: "colour mode", run: () => setPref("theme", "system") },
   {
     id: "motion",
-    label: "Pause or resume motion",
-    detail: "action",
+    group: "Display",
+    label: "Pause or resume the roles",
+    detail: "rotating line",
     run: () => setPref("motion", getMotion() === "paused" ? "on" : "paused"),
   },
 ];
 
-// The project phrase follows the featured project (its repo name, e.g. "view execflow").
-const TYPED = ["open resume", "email abhinesh", `view ${featured.source.split("/").pop()?.toLowerCase()}`, "open github"];
+// The shortcut keycap follows the platform: Command on Apple devices, Ctrl elsewhere. Read after hydration
+// (useSyncExternalStore renders the server value first), so the static HTML never mismatches.
+type Keys = "mac" | "ctrl";
+const noSubscribe = () => () => {};
+const clientKeys = (): Keys => {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return /mac|iphone|ipad|ipod/i.test(nav.userAgentData?.platform || nav.platform || "") ? "mac" : "ctrl";
+};
+const serverKeys = (): Keys => "ctrl";
+const KEYCAP: Record<Keys, string> = { mac: `${String.fromCodePoint(0x2318)} K`, ctrl: "Ctrl K" };
 
 /**
- * The command bar in the identity sheet and the command menu it opens (also Ctrl/Cmd+K).
+ * The footer's Commands button and the command menu it opens (also Ctrl/Cmd+K from anywhere).
  * - Menu: a native <dialog> (modal focus containment, Escape, focus returns to the opener) holding a WAI-ARIA APG
- *   combobox (the input) that owns a listbox through aria-activedescendant. Up/Down/Home/End move, Enter runs.
+ *   combobox (the input) that owns a grouped listbox through aria-activedescendant. Up/Down/Home/End move, Enter runs.
+ *   Groups follow the APG grouped listbox: role="group" labelled by a presentational heading.
+ * - It opens on the first command (Open resume), so Enter does the page's main job.
  * - Only Ctrl/Cmd+K is a global shortcut: single-letter shortcuts would fail WCAG 2.1.4 (no way to turn them off).
- * - The bar's typed text is decorative and written straight to the DOM (no React render per letter); it only
- *   types while motion runs (not paused, no reduced motion, tab visible).
  */
 export default function CommandPalette() {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const typed = useRef<HTMLSpanElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const keys = useSyncExternalStore(noSubscribe, clientKeys, serverKeys);
+  // Reduced motion: the roles never move and their Pause is hidden, so the menu doesn't offer it either.
+  const reduce = useSyncExternalStore(subscribeReduce, getReduce, serverReduce);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? COMMANDS.filter((c) => `${c.label} ${c.detail}`.toLowerCase().includes(q)) : COMMANDS;
-  }, [query]);
+    const all = reduce ? COMMANDS.filter((c) => c.id !== "motion") : COMMANDS;
+    return q ? all.filter((c) => `${c.label} ${c.detail}`.toLowerCase().includes(q)) : all;
+  }, [query, reduce]);
   const current = Math.min(active, shown.length - 1);
+  const sections = useMemo(
+    () =>
+      GROUPS.map((name) => ({ name, items: shown.map((c, i) => ({ c, i })).filter(({ c }) => c.group === name) })).filter(
+        (s) => s.items.length,
+      ),
+    [shown],
+  );
 
   const open = useCallback(() => {
     setQuery("");
     setActive(0);
     dialog.current?.showModal();
+    // A list scrolled down last time opens at the top again.
+    const list = document.getElementById("cmd-list");
+    if (list) list.scrollTop = 0;
     input.current?.focus();
   }, []);
   const run = (c: Command) => {
@@ -86,23 +119,6 @@ export default function CommandPalette() {
     document.getElementById(`cmd-${current}`)?.scrollIntoView({ block: "nearest" });
   }, [current]);
 
-  // Decorative typing in the command bar.
-  useEffect(() => {
-    const el = typed.current;
-    if (!el) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let word = 0, chars = TYPED[0].length, dir = -1, hold = 20;
-    const id = window.setInterval(() => {
-      if (reduce.matches || getMotion() === "paused" || document.hidden) return;
-      if (hold > 0) return void hold--;
-      chars += dir;
-      if (chars <= 0) { dir = 1; word = (word + 1) % TYPED.length; }
-      if (chars >= TYPED[word].length) { dir = -1; hold = 24; }
-      el.textContent = TYPED[word].slice(0, Math.max(chars, 0));
-    }, 70);
-    return () => window.clearInterval(id);
-  }, []);
-
   const onInputKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const n = shown.length;
     if (!n) return;
@@ -118,14 +134,16 @@ export default function CommandPalette() {
 
   return (
     <>
-      <button type="button" className="cmd" onClick={open} aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
-        <span aria-hidden="true">&gt;</span>
-        <span className="typed" ref={typed} aria-hidden="true">
-          {TYPED[0]}
-        </span>
-        <span className="caret" aria-hidden="true" />
-        <span className="sr-only">Open command menu</span>
-        <kbd aria-hidden="true">Ctrl K</kbd>
+      <button
+        type="button"
+        className="tool cmd"
+        onClick={open}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K"
+        data-keys={keys}
+      >
+        Commands
+        <kbd aria-hidden="true">{KEYCAP[keys]}</kbd>
       </button>
 
       <dialog
@@ -148,7 +166,8 @@ export default function CommandPalette() {
             aria-autocomplete="list"
             aria-activedescendant={shown.length ? `cmd-${current}` : undefined}
             aria-label="Search commands"
-            placeholder="Type a command or a profile"
+            // Short enough to show whole beside the touch Close button at 320 px.
+            placeholder="Search commands"
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -158,29 +177,40 @@ export default function CommandPalette() {
             }}
             onKeyDown={onInputKey}
           />
+          {/* Fine pointers get the Esc keycap; touch screens have no Escape key, so they get a real button. */}
           <kbd aria-hidden="true">Esc</kbd>
+          <button type="button" className="palette-close" onClick={() => dialog.current?.close()}>
+            Close
+          </button>
         </div>
-        <ul id="cmd-list" role="listbox" aria-label="Commands">
-          {shown.length ? (
-            shown.map((c, i) => (
-              <li
-                key={c.id}
-                id={`cmd-${i}`}
-                role="option"
-                aria-selected={i === current}
-                onMouseMove={() => i !== current && setActive(i)}
-                onClick={() => run(c)}
-              >
-                <span>{c.label}</span>
-                <span className="detail">{c.detail}</span>
-              </li>
+        <div id="cmd-list" role="listbox" aria-label="Commands">
+          {sections.length ? (
+            sections.map(({ name, items }) => (
+              <ul key={name} role="group" aria-labelledby={`cmd-g-${name}`}>
+                <li role="presentation" id={`cmd-g-${name}`} className="palette-group">
+                  {name}
+                </li>
+                {items.map(({ c, i }) => (
+                  <li
+                    key={c.id}
+                    id={`cmd-${i}`}
+                    role="option"
+                    aria-selected={i === current}
+                    onMouseMove={() => i !== current && setActive(i)}
+                    onClick={() => run(c)}
+                  >
+                    <span>{c.label}</span>
+                    <span className="detail">{c.detail}</span>
+                  </li>
+                ))}
+              </ul>
             ))
           ) : (
-            <li className="empty" role="option" aria-selected="false" aria-disabled="true">
+            <div className="empty" role="option" aria-selected="false" aria-disabled="true">
               No match. Try resume, email or GitHub.
-            </li>
+            </div>
           )}
-        </ul>
+        </div>
         <p className="palette-hint" aria-hidden="true">
           <span>Up/Down to move</span>
           <span>Enter to open</span>

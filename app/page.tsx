@@ -1,112 +1,71 @@
-import { ArrowUpRightIcon, EnvelopeSimpleIcon, FileTextIcon } from "@phosphor-icons/react/ssr";
-import type { CSSProperties } from "react";
 import CommandPalette from "@/components/CommandPalette";
+import CopyEmail from "@/components/CopyEmail";
 import Field from "@/components/Field";
 import FooterTools from "@/components/FooterTools";
 import Monogram from "@/components/Monogram";
-import PointerFx from "@/components/PointerFx";
-import { featured, groups, profile, skills } from "@/lib/profile";
+import RoleCycle from "@/components/RoleCycle";
+import { FIRST_SEED, summarize, trainAll } from "@/lib/converge";
+import { featured, groups, listText, profile, roles, skills } from "@/lib/profile";
 
-/** Stagger index for an entrance (see "motion: entrances" in globals.css). */
-const at = (i: number) => ({ "--i": i }) as CSSProperties;
+// The figure's caption is real text in the static HTML: the page trains the first run here at build time, with the
+// same code the browser runs (lib/converge.ts), so the numbers are computed, never typed.
+const firstResult = summarize(trainAll(FIRST_SEED))?.text ?? "";
 
-/** The name as letters for the kinetic entrance; screen readers get the plain name once. */
-function KineticName({ name }: { name: string }) {
-  const [first, ...rest] = name.split(" ");
-  let c = 0;
-  const letters = (word: string) =>
-    [...word].map((ch) => (
-      <span className="ch" key={c} style={{ "--c": c++ } as CSSProperties}>
-        {ch}
-      </span>
-    ));
-  return (
-    <h1 className="name">
-      <span className="sr-only">{name}</span>
-      <span aria-hidden="true">
-        <span className="line">{letters(first)}</span>
-        <span className="line">{letters(`${rest.join(" ")}.`)}</span>
-      </span>
-    </h1>
-  );
-}
+// The university's name is one name: no-break spaces keep it on one line. text-wrap: pretty (and plain wrapping at
+// large text sizes) broke the role sentence as "at Graphic / Era, Dehradun." in every engine. Built from the code
+// point, so the source holds no invisible character.
+const NBSP = String.fromCodePoint(0xa0);
+const roleLine = profile.role.replace(profile.university, profile.university.replaceAll(" ", NBSP));
 
 export default function Page() {
+  const [first, ...rest] = profile.name.split(" ");
   return (
     <>
       <a className="skip" href="#links">
         Skip to links
       </a>
-      <Field />
-      <PointerFx />
 
       <main className="page">
-        <header className="identity sheet" style={at(0)}>
-          <div className="top">
-            <Monogram />
-            <p className="status">
-              <span className="dot" aria-hidden="true" />
-              {profile.status}
-            </p>
-          </div>
-          <KineticName name={profile.name} />
+        <header className="identity">
+          <Monogram />
+          <h1 className="name">
+            <span>{first}</span> <span>{rest.join(" ")}</span>
+          </h1>
           <p className="role">
-            {profile.role}, {profile.location.split(",")[0]}. {profile.tagline}
+            {roleLine}, {profile.location.split(",")[0]}.
           </p>
-          <CommandPalette />
+          <RoleCycle roles={roles} />
+          <p className="status">{profile.status}</p>
           <div className="ctas">
-            {/* Opens the in-site viewer (app/resume). A plain <a>, not next/link: the static export's
-                nested RSC prefetch file names 404 on plain hosts (__next.resume.__PAGE__.txt). */}
-            <a className="cta magnet" href="/resume/">
-              <FileTextIcon size={18} weight="regular" aria-hidden="true" />
-              View resume
-            </a>
-            <a className="pill" href={`mailto:${profile.email}`}>
-              <EnvelopeSimpleIcon size={18} weight="regular" aria-hidden="true" />
-              Email
-            </a>
+            <span className="pair">
+              {/* Opens the in-site viewer (app/resume). A plain <a>, not next/link: the static export's nested RSC
+                  prefetch file names 404 on plain hosts (__next.resume.__PAGE__.txt). */}
+              <a className="btn primary" href="/resume/">
+                View resume
+              </a>
+              <a className="btn" href={`mailto:${profile.email}`}>
+                Email
+              </a>
+            </span>
+            <CopyEmail />
           </div>
-          <FooterTools />
         </header>
 
-        <div className="content">
-          <section className="shell tilt sheet" style={at(1)} aria-labelledby="feat-h">
-            <div className="feat">
-              {/* Comment-style label, as on abhinesh.codes */}
-              <p className="kicker">{"// featured project"}</p>
-              <h2 id="feat-h">{featured.title}</h2>
-              <p>{featured.summary}</p>
-              <ul className="stack" aria-label="Tech stack">
-                {featured.stack.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-              <div className="feat-links">
-                {featured.live && (
-                  <a href={featured.live}>
-                    Live demo <ArrowUpRightIcon size={14} weight="bold" aria-hidden="true" />
-                  </a>
-                )}
-                <a href={featured.source}>
-                  Source <ArrowUpRightIcon size={14} weight="bold" aria-hidden="true" />
-                </a>
-              </div>
-            </div>
-          </section>
+        <Field initialResult={firstResult} />
 
+        <div className="more">
           <nav id="links" aria-label="Profiles">
-            {groups.map((group, gi) => (
-              <section className="group sheet" style={at(2 + gi)} key={group.title} aria-labelledby={`g-${group.title}`}>
-                <h2 className="group-h" id={`g-${group.title}`}>
+            {groups.map((group) => (
+              <section className="group" key={group.title} aria-labelledby={`g-${group.title}`}>
+                <h2 className="label" id={`g-${group.title}`}>
                   {group.title}
                 </h2>
                 <ul className="links">
-                  {group.links.map((link, li) => (
-                    <li key={link.key} className="rise" style={at(gi * 3 + li)}>
+                  {group.links.map((link) => (
+                    <li key={link.key}>
                       <a className="link" href={link.href} rel="me">
                         <span className="lname">{link.label}</span>
                         <span className="handle">{link.handle}</span>
-                        <ArrowUpRightIcon className="go" size={16} weight="regular" aria-hidden="true" />
                       </a>
                     </li>
                   ))}
@@ -114,37 +73,33 @@ export default function Page() {
               </section>
             ))}
           </nav>
+
+          <section className="feat" aria-labelledby="feat-h">
+            <h2 className="label" id="feat-h">
+              Featured project
+            </h2>
+            <h3>{featured.title}</h3>
+            <p>{featured.summary}</p>
+            {/* One item isn't a stack: the line shows only for two or more (the portfolio sync may send one). */}
+            {featured.stack.length > 1 && <p className="feat-stack">Built with {listText(featured.stack)}</p>}
+            <div className="feat-links">
+              {featured.live && <a href={featured.live}>Live demo</a>}
+              <a href={featured.source}>Source</a>
+            </div>
+          </section>
+          <p className="skills">
+            {first} works with {listText(skills)}.
+          </p>
         </div>
 
         <footer className="foot">
           <p className="fine">
             © {new Date().getFullYear()} {profile.name}. More work at <a href={profile.portfolio}>abhinesh.codes</a>
           </p>
-          <p className="hint">
-            Press <kbd>Ctrl K</kbd> for commands
-          </p>
+          <FooterTools />
+          <CommandPalette />
         </footer>
       </main>
-
-      {/* Skills strip: read once as a list; the moving duplicate is hidden from assistive tech. */}
-      <div className="ticker">
-        <div className="run">
-          <ul aria-label="Skills">
-            {skills.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
-          {/* Three more copies: the strip moves by half its width (two copies), so it stays seamless with no gap
-              even on wide screens where one copy is narrower than the viewport. */}
-          {[1, 2, 3].map((copy) => (
-            <ul aria-hidden="true" key={copy}>
-              {skills.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          ))}
-        </div>
-      </div>
     </>
   );
 }

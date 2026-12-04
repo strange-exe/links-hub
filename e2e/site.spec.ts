@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const viewports = [
   { name: "desktop", width: 1440, height: 900 },
@@ -31,29 +33,61 @@ function collectErrors(page: Page) {
   return errors;
 }
 
-const resume = (page: Page) => page.getByRole("link", { name: "View resume" });
+const ROLES = [
+  "Building AI tools and intelligent systems.",
+  "Orchestrating data workflows and APIs.",
+  "Deploying full-stack applications.",
+  "Exploring applied Machine Learning.",
+];
+const RESULT = /^Loss went from \d\.\d\d to \d\.\d{3} in 160 steps, and it now labels \d{1,2} of 24 samples correctly\.$/;
 
-// Entrances hold their start offset while a fresh browser's animation clock is stalled (by design: readable, a
-// few px off), so measurements of final positions and transforms wait for every finite animation to finish.
-const animationsDone = (page: Page) =>
-  page.evaluate(() =>
-    Promise.all(
-      document.getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished),
-    ),
-  );
+const resume = (page: Page) => page.getByRole("link", { name: "View resume" });
+// The roles' Pause control names the action it will take: "Pause rotating roles", then "Resume rotating roles".
+const motionBtn = (page: Page) => page.getByRole("button", { name: /^(Pause|Resume) rotating roles$/ });
+const cycle = (page: Page) => page.locator(".cycle");
+const figure = (page: Page) => page.getByTestId("figure");
+const field = (page: Page) => page.getByTestId("field");
+const result = (page: Page) => figure(page).locator(".result");
+const themeBtn = (page: Page) => page.locator(".foot").getByRole("button", { name: /^Theme: (system|light|dark)$/ });
+// The page's buttons that only work with JavaScript (besides the roles' Pause).
+const SCRIPTED_TOOLS = ["Copy email", "Retrain", /^Theme: /, "QR code", /^Commands/];
+// Hydration marker: the figure records its run from an effect.
+const hydrated = (page: Page) => expect(figure(page)).toHaveAttribute("data-state", /training|done/, { timeout: 8_000 });
+const trained = (page: Page) => expect(figure(page)).toHaveAttribute("data-state", "done", { timeout: 10_000 });
+
+/** Steps the footer's Theme button (System, Light, Dark) until it shows `mode`. */
+async function chooseTheme(page: Page, mode: "system" | "light" | "dark") {
+  for (let i = 0; i < 3 && (await themeBtn(page).textContent()) !== `Theme: ${mode}`; i++) await themeBtn(page).click();
+  await expect(themeBtn(page)).toHaveText(`Theme: ${mode}`);
+}
+
+/** Counts requestAnimationFrame calls from the first moment of each load. */
+const countFrames = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as unknown as { __raf: number };
+    w.__raf = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      w.__raf++;
+      return raf(cb);
+    };
+  });
+const frames = (page: Page) => page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+
+// ---------- first viewport, layout, errors ----------
 
 for (const vp of viewports)
   for (const scheme of ["light", "dark"] as const) {
-    test(`home ${vp.name} ${scheme}: resume above the fold, no overflow, no errors`, async ({ page }, info) => {
+    test(`home ${vp.name} ${scheme}: primary actions above the fold, no overflow, no errors`, async ({ page }, info) => {
       const errors = collectErrors(page);
       await page.setViewportSize(vp);
       await openIn(page, { colorScheme: scheme });
       await expect(page.getByRole("heading", { level: 1, name: "Abhinesh Gangwar" })).toBeVisible();
-      await expect(resume(page)).toBeInViewport({ ratio: 1 });
+      for (const action of [resume(page), page.getByRole("link", { name: "Email", exact: true }), page.getByRole("button", { name: "Copy email" })])
+        await expect(action).toBeInViewport({ ratio: 1 });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       expect(overflow).toBe(false);
+      await trained(page);
       if (info.project.name === "chromium") {
         await page.screenshot({ path: `e2e/shots/home-${vp.name}-${scheme}.png`, fullPage: true, animations: "disabled" });
       }
@@ -64,6 +98,7 @@ for (const vp of viewports)
 test("no horizontal scroll at 320 px", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
+  await hydrated(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
 });
@@ -71,6 +106,7 @@ test("no horizontal scroll at 320 px", async ({ page }) => {
 for (const scheme of ["light", "dark"] as const) {
   test(`a11y (axe) + hierarchy shots ${scheme}`, async ({ page }, info) => {
     await openIn(page, { colorScheme: scheme, reducedMotion: "reduce" });
+    await trained(page);
     const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     if (info.project.name !== "chromium") return;
@@ -90,7 +126,7 @@ for (const scheme of ["light", "dark"] as const) {
       const probe = document.createElement("span");
       document.body.append(probe);
       const rgb = (token: string) => {
-        probe.style.color = `var(${token})`;
+        probe.style.color = token === "--ink" ? "rgb(var(--ink))" : `var(${token})`;
         return getComputedStyle(probe).color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
       };
       const lum = (c: number[]) =>
@@ -101,23 +137,23 @@ for (const scheme of ["light", "dark"] as const) {
       };
       const pairs: [string, string, number][] = [
         ["--text", "--bg", 4.5],
-        ["--text", "--surface", 4.5],
-        ["--muted", "--bg", 4.5],
-        ["--muted", "--surface", 4.5],
-        ["--text", "--raised", 4.5],
-        ["--on-cta", "--cta", 4.5], // skip link and the viewer's primary button
-        ["--on-wipe", "--wipe", 4.5], // selected text on the selection highlight
-        ["--border", "--surface", 3], // control boundaries (Email, the colour-mode group's buttons)
-        ["--border", "--bg", 3],
-        ["--focus", "--bg", 3], // focus ring
-        ["--focus", "--surface", 3],
-        ["--accent", "--bg", 4.5], // signal labels and readouts
-        ["--accent", "--surface", 4.5], // the "// featured project" label is accent text on a sheet
-        ["--status", "--surface", 3], // availability dot (paired with text)
-        ["--mark", "--surface", 3], // AG monogram, a named graphic on the identity sheet
-        ["--muted", "--raised", 4.5],
+        ["--muted", "--bg", 4.5], // status, labels, handles, captions, every quiet tool
+        ["--accent", "--bg", 4.5], // project links, hovered rows
+        ["--on-cta", "--cta", 4.5], // View resume, skip link, the viewer's Download
+        ["--on-accent", "--accent", 4.5], // selected text
+        ["--text", "--tint", 4.5], // the selected command
+        ["--muted", "--tint", 4.5], // its detail
+        ["--border", "--bg", 3], // Email's edge, toast and dialog edges
+        ["--cta", "--bg", 3], // View resume's edge
+        ["--focus", "--bg", 3],
+        ["--focus", "--tint", 3],
+        ["--accent", "--tint", 3], // the selected command's outline
+        ["--mark", "--bg", 3], // AG monogram, a named graphic
+        ["--ink", "--bg", 3], // the figure's node rings and negative weights
       ];
-      return pairs.map(([f, b, min]) => ({ pair: `${f} on ${b}`, ratio: +ratio(f, b).toFixed(2), min }));
+      const out = pairs.map(([f, b, min]) => ({ pair: `${f} on ${b}`, ratio: +ratio(f, b).toFixed(2), min }));
+      probe.remove();
+      return out;
     });
     for (const r of results) expect(r.ratio, r.pair).toBeGreaterThanOrEqual(r.min);
   });
@@ -148,139 +184,197 @@ test("favicon and apple-touch-icon exist and match their declared format", async
   expect(ogRes.status()).toBe(200);
 });
 
-const field = (page: Page) => page.getByTestId("field");
-
-test("reduced motion: nothing animates and the pause button is hidden", async ({ page }) => {
-  await openIn(page, { reducedMotion: "reduce" });
-  const names = await page.evaluate(() => [
-    ...[".name .ch", ".sheet", ".links .rise", ".ticker .run", ".cmd .caret"].map(
-      (s) => getComputedStyle(document.querySelector(s)!).animationName,
-    ),
-    ...[".dot", ".feat", ".cta"].map((s) => getComputedStyle(document.querySelector(s)!, s === ".dot" ? "::after" : "::before").animationName),
-  ]);
-  expect(names).toEqual(["none", "none", "none", "none", "none", "none", "none", "none"]);
-  await expect(page.locator(".mark[data-draw]")).toHaveAttribute("data-draw", "skip-motion"); // no draw loop either
-  await expect(field(page)).toHaveAttribute("data-field", "still"); // the network is drawn once, not animated
-  await expect(page.getByRole("button", { name: "Pause background animation" })).toBeHidden();
-  await expect(resume(page)).toBeVisible();
-});
-
-test("pause button stops the network and the skills strip, and the choice persists", async ({ page }) => {
-  await openIn(page, { reducedMotion: "no-preference" });
-  const ticker = page.locator(".ticker .run");
-  const pause = page.getByRole("button", { name: "Pause background animation" });
-  await expect(pause).toHaveAttribute("aria-pressed", "false");
-  await expect(field(page)).toHaveAttribute("data-field", "running", { timeout: 8_000 });
-  await expect(ticker).toHaveCSS("animation-play-state", "running");
-  await pause.click();
-  await expect(pause).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("html")).toHaveAttribute("data-motion", "paused");
-  await expect(field(page)).toHaveAttribute("data-field", "still");
-  await expect(ticker).toHaveCSS("animation-play-state", "paused");
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Pause background animation" })).toHaveAttribute("aria-pressed", "true");
-  await expect(field(page)).toHaveAttribute("data-field", "still");
-  await page.getByRole("button", { name: "Pause background animation" }).click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-motion", /.*/);
-  await expect(field(page)).toHaveAttribute("data-field", "running");
-});
-
-test("hero content is fully visible immediately: entrances move, never fade or clip", async ({ page }) => {
-  // Regression: a cold browser start stalled the animation clock 1-3 s, and opacity-0 entrances left the page
-  // blank. Every entrance may only move: no opacity in any keyframes, and the name's letters are never masked.
-  await openIn(page, { reducedMotion: "no-preference" });
-  for (const sel of [".name", ".role", ".status", ".cta"]) {
-    expect(await page.locator(sel).evaluate((el) => getComputedStyle(el).opacity), sel).toBe("1");
-  }
-  const fades = await page.evaluate(() =>
-    document.getAnimations()
-      .filter((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => "opacity" in k))
-      .map((a) => (a as CSSAnimation).animationName),
-  );
-  expect(fades.filter((n) => n !== "ping")).toEqual([]); // only the status dot's decorative ping ring fades
-  expect(await page.locator(".name .line").first().evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
-});
-
-// Records whether the monogram's loop class was ever added, from the first moment of each load.
-async function watchDraw(page: Page, stallClock = false) {
-  await page.addInitScript((stall) => {
-    const w = window as unknown as { __drew: boolean };
-    w.__drew = false;
-    // Cold-start stall. On the prototype: after a reload WebKit swaps in a new document.timeline object after init
-    // scripts run, so an override on the instance was silently lost there.
-    if (stall) Object.defineProperty(DocumentTimeline.prototype, "currentTime", { get: () => 0, configurable: true });
-    new MutationObserver((records) => {
-      if (records.some((r) => (r.target as Element).classList?.contains("looping"))) w.__drew = true;
-    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
-  }, stallClock);
-}
-const drew = (page: Page) => page.evaluate(() => (window as unknown as { __drew: boolean }).__drew);
-// Wait on the component's recorded decision, never on time or frame counts: headless Chromium can go 800 ms+
-// without a frame, and WebKit can run several frames before hydration, so timed waits passed vacuously.
-const markEl = (page: Page) => page.locator(".mark[data-draw]");
-const strokes = (page: Page) =>
-  page.locator(".mark .strokes path").evaluateAll((ps) =>
-    ps.map((p) => ({ anim: getComputedStyle(p).animationName, dash: getComputedStyle(p).strokeDasharray })),
-  );
-const STATIC = [{ anim: "none", dash: "none" }, { anim: "none", dash: "none" }];
-// Seeks every loop animation to time t (ms) and returns each stroke's dash offset there.
-const offsetsAt = (page: Page, t: number) =>
-  page.evaluate((t) => {
-    const paths = [...document.querySelectorAll(".mark .strokes path")];
-    for (const a of document.getAnimations()) {
-      if ((a as CSSAnimation).animationName !== "ag-loop") continue;
-      a.pause();
-      a.currentTime = t;
-    }
-    return paths.map((p) => parseFloat(getComputedStyle(p).strokeDashoffset));
-  }, t);
-
-test("monogram loops: both letters draw together, hold fully drawn, erase, repeat", async ({ page }) => {
-  await watchDraw(page);
-  await openIn(page, { reducedMotion: "no-preference" });
-  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
-  expect(await strokes(page)).toEqual([{ anim: "ag-loop", dash: "140px" }, { anim: "ag-loop", dash: "160px" }]);
-  const timing = await page.evaluate(() =>
-    document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "ag-loop")
-      .map((a) => a.effect!.getComputedTiming().iterations),
-  );
-  expect(timing).toEqual([Infinity, Infinity]);
-  expect(await offsetsAt(page, 150)).toEqual([140, 160]); // start: hidden
-  expect(await offsetsAt(page, 150 + 3_000)).toEqual([0, 0]); // hold: fully drawn
-  expect(await offsetsAt(page, 150 + 6_800)).toEqual([-140, -160]); // after the erase: hidden
-  expect(await offsetsAt(page, 150 + 7_000 + 3_000)).toEqual([0, 0]); // second cycle: drawn again
-});
-
-test("monogram stays fully drawn when the animation clock is stalled (cold start)", async ({ page }) => {
-  await watchDraw(page, true);
-  await openIn(page, { reducedMotion: "no-preference" });
-  await expect(markEl(page)).toHaveAttribute("data-draw", "skip-clock", { timeout: 8_000 });
-  expect(await drew(page)).toBe(false);
-  expect(await strokes(page)).toEqual(STATIC);
-});
-
-test("pause control stops the monogram loop fully drawn, and resuming restarts it", async ({ page }) => {
-  await openIn(page, { reducedMotion: "no-preference" });
-  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
-  const pause = page.getByRole("button", { name: "Pause background animation" });
-  await pause.click();
-  expect(await strokes(page)).toEqual(STATIC);
-  await page.reload(); // paused from the first frame
-  await expect(page.locator("html")).toHaveAttribute("data-motion", "paused");
-  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
-  expect(await strokes(page)).toEqual(STATIC);
-  await page.getByRole("button", { name: "Pause background animation" }).click();
-  expect((await strokes(page)).map((s) => s.anim)).toEqual(["ag-loop", "ag-loop"]);
-});
-
-test("desktop: identity and content sit side by side, resume above the fold", async ({ page }) => {
+test("desktop: identity on the left, the figure beside it, primary actions and GitHub above the fold", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const id = (await page.locator(".identity").boundingBox())!;
-  const content = (await page.locator(".content").boundingBox())!;
-  expect(content.x).toBeGreaterThan(id.x + id.width);
+  const fig = (await figure(page).boundingBox())!;
+  expect(fig.x).toBeGreaterThan(id.x + id.width);
+  expect(Math.abs(fig.y - id.y)).toBeLessThanOrEqual(1); // the figure's rule starts level with the mark
   await expect(resume(page)).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("link", { name: /GitHub/ })).toBeInViewport();
+});
+
+// Phone order (the Converged spec): identity, the figure, the links, then the project. The DOM order is the same,
+// so focus order matches what is seen; links still come before the project (F4).
+test("phone: identity, figure, links, project, in DOM and on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openIn(page, { reducedMotion: "reduce" });
+  const order = await page.evaluate(() => {
+    const sel = [".identity", ".fig", "#links", ".feat", ".foot"];
+    const els = sel.map((s) => document.querySelector(s)!);
+    return {
+      dom: els.every((el, i) => i === 0 || (els[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
+      tops: els.map((el) => el.getBoundingClientRect().top),
+    };
+  });
+  expect(order.dom).toBe(true);
+  expect([...order.tops].sort((a, b) => a - b)).toEqual(order.tops);
+});
+
+// F17: one item isn't a stack; the line shows only when there are two or more.
+test("featured project shows the stack line only for two or more items", async ({ page }) => {
+  const featured = JSON.parse(readFileSync(path.resolve("lib/featured.json"), "utf8")) as { stack: string[] };
+  await page.goto("/");
+  await expect(page.locator(".feat .feat-stack")).toHaveCount(featured.stack.length > 1 ? 1 : 0);
+});
+
+// R2: two link columns switch on the width of the column holding them (container query), so no handle is clipped.
+for (const width of [720, 768, 900, 1023, 1024, 1099, 1100, 1280, 1440])
+  test(`link handles are never clipped at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openIn(page, { reducedMotion: "reduce" });
+    const clipped = await page.locator(".handle").evaluateAll((els) =>
+      els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+    );
+    expect(clipped).toEqual([]);
+  });
+
+test("desktop keeps the two link lists side by side", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openIn(page, { reducedMotion: "reduce" });
+  const [a, b] = await page.locator(".group").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(a).toBe(b);
+});
+
+// R1: the type scale is in rem, so the browser's font-size setting scales the text.
+test("type follows the root font size (rem scale)", async ({ page }) => {
+  await page.goto("/");
+  const at = (rootPx: string) =>
+    page.evaluate((px) => {
+      document.documentElement.style.fontSize = px;
+      const size = (s: string) => parseFloat(getComputedStyle(document.querySelector(s)!).fontSize);
+      return [size("body"), size(".role"), size(".handle"), size(".feat h3"), size(".ctas .tool")];
+    }, rootPx);
+  expect(await at("")).toEqual([16, 18, 12, 22, 14]);
+  expect(await at("20px")).toEqual([20, 22.5, 15, 27.5, 17.5]);
+});
+
+// With a larger browser font the status line wraps inside its column instead of running past the screen edge.
+for (const [width, rootPx] of [[320, "20px"], [320, "24px"], [390, "32px"]] as const)
+  test(`status and roles stay inside their column at ${width} px with a ${rootPx} root font`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openIn(page, { reducedMotion: "reduce" });
+    await page.evaluate((px) => (document.documentElement.style.fontSize = px), rootPx);
+    for (const sel of [".status", ".roles"]) {
+      const fit = await page.locator(sel).evaluate((el) => {
+        const own = el.getBoundingClientRect();
+        const column = el.closest(".identity")!.getBoundingClientRect();
+        return { right: own.right, columnRight: column.right, scroll: el.scrollWidth, client: el.clientWidth, view: innerWidth };
+      });
+      expect(fit.scroll, `${sel} content overflows`).toBeLessThanOrEqual(fit.client);
+      expect(fit.right, `${sel} runs past its column`).toBeLessThanOrEqual(fit.columnRight + 0.5);
+      expect(fit.right, `${sel} runs past the screen`).toBeLessThanOrEqual(fit.view);
+    }
+  });
+
+// Review round 3 (E, P3): 200% text at 320-404 px scrolled sideways 68 px: the 80 px name ("Abhinesh" alone was 372 px
+// in a 288 px column) and the figure's step counter (a 15ch minimum). The name scales down with its column instead of
+// breaking inside a word, and the counter wraps under the figure label.
+test("200% text at 320-404 px and 1024 px: no sideways scroll, and each word of the name stays whole", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/");
+  await hydrated(page);
+  await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%"));
+  const bad: string[] = [];
+  for (const width of [320, 332, 344, 356, 368, 380, 392, 404, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      wide: [...document.querySelectorAll<HTMLElement>(".page *")]
+        .filter((el) => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "visible")
+        .map((el) => `${el.tagName.toLowerCase()}.${el.className}`)
+        .slice(0, 4),
+      name: [...document.querySelectorAll<HTMLElement>(".name > span")].map((s) => {
+        const range = document.createRange();
+        range.selectNodeContents(s);
+        return { lines: new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size, over: s.scrollWidth - s.clientWidth };
+      }),
+    }));
+    if (m.overflow > 0) bad.push(`${width}px: scrolls ${m.overflow} px sideways (${m.wide.join(", ")})`);
+    m.name.forEach((n, k) => (n.lines !== 1 || n.over > 0) && bad.push(`${width}px: name word ${k} on ${n.lines} lines, ${n.over} px over`));
+  }
+  expect(bad).toEqual([]);
+});
+
+// F18: short paragraphs avoid one-word last lines where the engine supports text-wrap: pretty.
+test("role and project copy use text-wrap: pretty", async ({ page }) => {
+  await page.goto("/");
+  test.skip(!(await page.evaluate(() => CSS.supports("text-wrap", "pretty"))), "engine lacks text-wrap: pretty");
+  for (const sel of [".role", ".feat p", ".fig figcaption p"]) {
+    expect(await page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue("text-wrap-style")), sel).toBe("pretty");
+  }
+});
+
+// Leftover (2026-12-04): the role sentence broke inside the university's name, "at Graphic / Era, Dehradun.", in
+// Chromium and WebKit at 414 and 1024 px (text-wrap: pretty), WebKit at 360 px with 175% text, and every engine at
+// 320 px with 200% text. "Graphic Era" is one name, so it never breaks across lines, at any width or text size.
+test("the role sentence keeps Graphic Era on one line", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => document.fonts.ready);
+  const bad: string[] = [];
+  for (const [width, pct] of [[320, 200], [360, 175], [375, 150], [390, 100], [414, 100], [1024, 100], [1440, 100]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((p) => document.documentElement.style.setProperty("font-size", `${p}%`), pct);
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const m = await page.locator(".role").evaluate((p) => {
+      const chars: { top: number; ch: string }[] = [];
+      const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let text = walk.nextNode(); text; text = walk.nextNode())
+        for (let i = 0; i < text.textContent!.length; i++) {
+          const r = document.createRange();
+          r.setStart(text, i);
+          r.setEnd(text, i + 1);
+          const rect = [...r.getClientRects()].find((x) => x.width > 0);
+          chars.push({ top: rect ? Math.round(rect.top) : -1, ch: text.textContent![i] });
+        }
+      const text = chars.map((c) => (/\s/.test(c.ch) ? " " : c.ch)).join("");
+      const at = text.indexOf("Graphic Era");
+      const lines: string[] = [];
+      let top = NaN;
+      for (const c of chars) {
+        if (c.top === -1) continue;
+        if (c.top !== top) lines.push("");
+        top = c.top;
+        lines[lines.length - 1] += c.ch;
+      }
+      return { at, first: chars[at]?.top, last: chars[at + "Graphic Era".length - 1]?.top, lines: lines.map((l) => l.trim()) };
+    });
+    if (m.at < 0) bad.push(`${width}px ${pct}%: "Graphic Era" not found`);
+    else if (m.first !== m.last) bad.push(`${width}px ${pct}%: ${JSON.stringify(m.lines)}`);
+  }
+  expect(bad, "role sentence lines that split Graphic Era").toEqual([]);
+});
+
+// Review P3: at 1440 px the skills sentence ended with "apps." alone on its last line. It is balanced, so the last
+// line always holds more than one word (text-wrap: balance, in every engine Playwright runs).
+test("the skills sentence never ends with one word alone", async ({ page }) => {
+  for (const width of [1440, 1024, 390, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    const last = await page.locator(".skills").evaluate((p) => {
+      // React renders the sentence as several text nodes ("apps" and "." apart): measure it character by character,
+      // then split the last line's own text into words.
+      const chars: { top: number; ch: string }[] = [];
+      const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      for (let text = walk.nextNode(); text; text = walk.nextNode()) {
+        for (let i = 0; i < text.textContent!.length; i++) {
+          const r = document.createRange();
+          r.setStart(text, i);
+          r.setEnd(text, i + 1);
+          const rect = r.getClientRects()[0];
+          chars.push({ top: rect ? Math.round(rect.top) : -1, ch: text.textContent![i] });
+        }
+      }
+      const bottom = Math.max(...chars.map((c) => c.top));
+      return chars.filter((c) => c.top === bottom).map((c) => c.ch).join("").trim().split(/\s+/);
+    });
+    expect(last.length, `last line at ${width} px: ${last.join(" ")}`).toBeGreaterThanOrEqual(2);
+  }
 });
 
 test("every profile link shows its name and handle, monogram has a name", async ({ page }) => {
@@ -295,45 +389,884 @@ test("every profile link shows its name and handle, monogram has a name", async 
   await expect(page.getByRole("img", { name: "AG monogram" })).toBeVisible();
 });
 
-test("skills strip: read once as a list, moving copies hidden from assistive tech", async ({ page }) => {
+test("skills are one sentence of real text under the project (the marquee is gone)", async ({ page }) => {
   await page.goto("/");
-  const list = page.getByRole("list", { name: "Skills" });
-  await expect(list.getByRole("listitem")).toHaveCount(8);
-  await expect(list).toContainText("Applied NLP");
-  await expect(page.locator('.ticker ul[aria-hidden="true"]')).toHaveCount(3);
+  await expect(page.locator(".skills")).toHaveText(
+    "Abhinesh works with Python, JavaScript, Node.js, FastAPI, PostgreSQL, applied NLP, API backends and full-stack web apps.",
+  );
+  await expect(page.getByRole("complementary")).toHaveCount(0);
 });
 
-test("network background starts with a running clock and stays still when the clock is stalled", async ({ page }) => {
+test("status: plain text, immediately", async ({ page }) => {
   await openIn(page, { reducedMotion: "no-preference" });
+  await expect(page.locator(".status")).toHaveText("Open to SWE or ML internships");
+});
+
+test("link rows take the accent on hover (name and handle)", async ({ page }) => {
+  await openIn(page, { colorScheme: "dark", reducedMotion: "reduce" });
+  const link = page.getByRole("link", { name: /GitHub/ });
+  await link.hover();
+  await expect.poll(() => link.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(134, 162, 255)");
+  await expect.poll(() => link.locator(".handle").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(134, 162, 255)");
+  await page.mouse.move(0, 0);
+  await expect.poll(() => link.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(242, 243, 245)");
+});
+
+test("type uses one scale: at most six distinct font sizes on the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const sizes = await page.evaluate(() => {
+    const set = new Set<string>();
+    for (const el of document.querySelectorAll("body *")) {
+      const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+      if (own && el.getClientRects().length) set.add(getComputedStyle(el).fontSize);
+    }
+    return [...set].map(parseFloat).sort((a, b) => a - b);
+  });
+  expect(sizes.length, `sizes: ${sizes.join(", ")}`).toBeLessThanOrEqual(6);
+  for (const s of sizes) expect([12, 14, 16, 18, 22, 80], `unexpected ${s}px`).toContain(s);
+});
+
+test("content: https links, valid Person JSON-LD, decorative canvases hidden from AT", async ({ page }) => {
+  await page.goto("/");
+  const hrefs = await page.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
+  for (const h of hrefs) expect(h, h).toMatch(/^(https:\/\/|mailto:|#|\/resume\/$)/);
+  await expect(resume(page)).toHaveAttribute("href", "/resume/");
+  const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
+  expect(ld["@type"]).toBe("Person");
+  expect(ld.sameAs).toHaveLength(6);
   await expect(field(page)).toHaveAttribute("aria-hidden", "true");
-  await expect(field(page)).toHaveAttribute("data-field", "running", { timeout: 8_000 });
-  // Cold start: with the document timeline stuck at 0 the network never starts its loop (one still frame).
+});
+
+// ---------- motion: what is left, and what is gone ----------
+
+test("hero content is fully visible immediately: the entrance moves, never fades or clips", async ({ page }) => {
+  // Regression: a cold browser start stalled the animation clock 1-3 s, and opacity-0 entrances left the page
+  // blank. Every entrance may only move: no opacity in any CSS animation, and the name is never masked.
+  await openIn(page, { reducedMotion: "no-preference" });
+  for (const sel of [".name", ".role", ".status", ".btn.primary"]) {
+    expect(await page.locator(sel).evaluate((el) => getComputedStyle(el).opacity), sel).toBe("1");
+  }
+  const fades = await page.evaluate(() =>
+    document.getAnimations()
+      .filter((a) => a instanceof CSSAnimation && (a.effect as KeyframeEffect).getKeyframes().some((k) => "opacity" in k))
+      .map((a) => (a as CSSAnimation).animationName),
+  );
+  expect(fades).toEqual([]);
+  expect(await page.locator(".name").evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
+});
+
+// The Converged spec removed every perpetual loop (network background, monogram, ping, typed bar, caret, conic
+// borders, marquee). The one thing that keeps changing is the roles line, which has its own Pause.
+test("no perpetual animation on the page, and the removed loops stay removed", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  const infinite = await page.evaluate(() =>
+    document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity).map((a) => (a as CSSAnimation).animationName),
+  );
+  expect(infinite).toEqual([]);
+  for (const gone of [".ticker", ".cmd .typed", ".caret", ".dot", ".looping", ".tilt", ".magnet"]) await expect(page.locator(gone)).toHaveCount(0);
+  const css = readFileSync(path.resolve("app/globals.css"), "utf8");
+  expect(css).not.toContain("conic-gradient");
+  expect(css).not.toMatch(/@keyframes (orbit|ticker|ping|caret|ag-loop)\b/);
+});
+
+// F15: content never waits on an entrance. On a cold start the animation clock can stall; the page then settles the
+// entrance (data-entrance="settled") so, even with every animation frozen at t=0, everything sits where it rests.
+test("stalled clock: the entrance settles, so the name and the page sit in place at t=0", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() =>
     Object.defineProperty(DocumentTimeline.prototype, "currentTime", { get: () => 0, configurable: true }),
   );
-  await page.reload();
-  await expect(page.locator(".mark[data-draw]")).toHaveAttribute("data-draw", "skip-clock", { timeout: 8_000 });
-  await expect(field(page)).toHaveAttribute("data-field", "still");
+  await openIn(page, { reducedMotion: "no-preference" });
+  await expect(page.locator("html")).toHaveAttribute("data-entrance", "settled", { timeout: 8_000 });
+  const SEL = ".identity, .fig, .group, .links li, .name > span, .role, .status";
+  const rects = () =>
+    page.evaluate((sel) => [...document.querySelectorAll(sel)].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [Math.round(r.left * 2) / 2, Math.round(r.top * 2) / 2];
+    }), SEL);
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (!(a instanceof CSSAnimation)) continue;
+      a.pause();
+      a.currentTime = 0;
+    }
+  });
+  const frozen = await rects();
+  for (const sel of [".identity", ".group", ".feat", ".role"]) await expect(page.locator(sel).first()).toBeVisible();
+  await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; }" });
+  expect(frozen).toEqual(await rects());
 });
 
-test("colour mode toggle overrides the system and persists", async ({ page }) => {
+test("reduced motion: nothing animates, the roles hold still and their Pause is hidden, the figure is trained at once", async ({ page }) => {
+  await countFrames(page);
+  await openIn(page, { reducedMotion: "reduce" });
+  expect(await page.locator(".name > span").first().evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  expect(await page.locator(".slots > span").first().evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+  await trained(page);
+  await expect(result(page)).toHaveText(RESULT);
+  await expect(figure(page).locator(".fig-step")).toHaveText("step 160 of 160");
+  await expect(cycle(page)).toHaveAttribute("data-state", "still");
+  await expect(motionBtn(page)).toBeHidden();
+  // No animation frames after the end state is drawn.
+  const before = await frames(page);
+  await page.waitForTimeout(1_000);
+  expect(await frames(page)).toBe(before);
+  await expect(cycle(page)).toHaveAttribute("data-index", "0");
+  await expect(resume(page)).toBeVisible();
+});
+
+// ---------- rotating roles and their Pause (owner request, 2026-12-03) ----------
+
+test("roles: every phrase is real text read once, the visible line changes, and its box never moves", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  await expect(cycle(page).locator(".sr-only")).toHaveText(ROLES.join(" "));
+  await expect(cycle(page).locator(".slots")).toHaveAttribute("aria-hidden", "true");
+  const shown = () => cycle(page).locator('[data-slot="on"]').textContent();
+  expect(await shown()).toBe(ROLES[0]);
+  const box = (await page.locator(".roles").boundingBox())!;
+  await expect(cycle(page)).toHaveAttribute("data-index", "1", { timeout: 6_000 });
+  expect(await shown()).toBe(ROLES[1]);
+  const after = (await page.locator(".roles").boundingBox())!;
+  expect(after).toEqual(box);
+});
+
+test("roles Pause: a quiet tool by the line, names its action, stops the line, and the choice persists", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  const btn = motionBtn(page);
+  await expect(btn).toHaveAccessibleName("Pause rotating roles");
+  await expect(btn).toHaveText("Pause rotating roles"); // visible "Pause", plus screen-reader text
+  await expect(btn).not.toHaveAttribute("aria-pressed", /.*/); // the label names the action (F7)
+  // Blended: the same quiet tool style as Copy email and Retrain, on the roles' line, a 24 px+ target.
+  const style = (sel: string) =>
+    page.locator(sel).first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return [cs.fontFamily, cs.fontSize, cs.color, cs.textDecorationLine].join("|");
+    });
+  expect(await style(".roles .tool")).toBe(await style(".ctas .tool"));
+  const b = (await btn.boundingBox())!;
+  const line = (await page.locator(".roles").boundingBox())!;
+  const lh = await cycle(page).evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  expect(b.height).toBeGreaterThanOrEqual(24);
+  // On the phrase's first line: its box is centred on that line (it may overhang the line by a few pixels, since its
+  // margins keep it out of the row's height), and the roles box is a whole number of lines.
+  expect(b.y + b.height / 2).toBeGreaterThanOrEqual(line.y);
+  expect(b.y + b.height / 2).toBeLessThanOrEqual(line.y + lh);
+  expect(line.height / lh).toBeCloseTo(Math.round(line.height / lh), 2);
+  await btn.click();
+  await expect(btn).toHaveAccessibleName("Resume rotating roles");
+  await expect(btn).toHaveAttribute("data-state", "paused");
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "paused");
+  await expect(cycle(page)).toHaveAttribute("data-state", "still");
+  const held = await cycle(page).getAttribute("data-index");
+  await page.waitForTimeout(3_600); // longer than one phrase's turn
+  await expect(cycle(page)).toHaveAttribute("data-index", held!);
+  await page.reload();
+  await hydrated(page);
+  await expect(motionBtn(page)).toHaveAccessibleName("Resume rotating roles");
+  await expect(cycle(page)).toHaveAttribute("data-state", "still");
+  await motionBtn(page).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-motion", /.*/);
+  await expect(cycle(page)).toHaveAttribute("data-state", "running");
+});
+
+// Review P2: below 390 px the longest phrase wrapped and the line kept its two-line height, so a one-line phrase left
+// an empty line and Pause sat under it, away from the text. Pause must stay attached to whichever phrase shows, and
+// every phrase must fill the same lines (no hole, no layout shift when it changes).
+// Review 2: a fixed 21rem switch had 0.3rem of slack, so WebKit's fallback font at 368 px wrapped the first phrase
+// alone. The layout must hold for any font, so the same check runs with the web fonts blocked, 320 to 414 px.
+for (const fonts of ["web", "blocked"] as const)
+  for (const width of [320, 360, 368, 375, 390, 414])
+  test(`roles at ${width} px (${fonts} fonts): every phrase fills the same lines and Pause stays attached to it`, async ({ page }) => {
+    if (fonts === "blocked") await page.route("**/*.woff2", (r) => r.abort());
+    await page.setViewportSize({ width, height: 800 });
+    await openIn(page, { reducedMotion: "no-preference" });
+    await hydrated(page);
+    await page.evaluate(() => document.fonts.ready);
+    if (fonts === "blocked")
+      // next/font's "... Fallback" faces are local() metric overrides and do load; the web fonts must not.
+      expect(
+        await page.evaluate(() => [...document.fonts].filter((f) => !/Fallback/.test(f.family) && f.status === "loaded").map((f) => f.family)),
+        "web fonts loaded",
+      ).toEqual([]);
+    const measure = () =>
+      page.evaluate(() => {
+        const pause = document.querySelector(".roles .tool")!.getBoundingClientRect();
+        const slots = [...document.querySelectorAll<HTMLElement>(".slots > span")].map((s) => {
+          const range = document.createRange();
+          range.selectNodeContents(s);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+          const tops = new Set(rects.map((r) => Math.round(r.top)));
+          return { lines: tops.size, top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) };
+        });
+        const lh = parseFloat(getComputedStyle(document.querySelector(".cycle")!).lineHeight);
+        return { pause: { top: pause.top, bottom: pause.bottom }, slots, lines: document.querySelector(".roles")!.getBoundingClientRect().height / lh };
+      });
+    // The layout may settle a frame after the fonts do.
+    await expect.poll(async () => (await measure()).slots.map((s) => s.lines).join("/"), { timeout: 3_000 }).toMatch(/^(\d+)(\/\1)*$/);
+    const m = await measure();
+    const lines = m.slots.map((s) => s.lines);
+    expect(new Set(lines).size, `line counts per phrase: ${lines}`).toBe(1);
+    // Round 2 (Firefox): Pause's box reached a pixel past the phrase, so the box was 54 or 55 px by font. Whole lines only.
+    expect(m.lines, "the roles box in phrase lines").toBeCloseTo(lines[0], 2);
+    for (const [k, s] of m.slots.entries()) {
+      // Beside the phrase (overlapping its lines) or directly under its last line, never a line further down.
+      expect(m.pause.top, `Pause vs phrase ${k}`).toBeLessThanOrEqual(s.bottom + 8);
+      expect(m.pause.bottom, `Pause vs phrase ${k}`).toBeGreaterThanOrEqual(s.top);
+    }
+  });
+
+/** Two frames and a beat: ResizeObserver callbacks and the layout they cause have landed. */
+const settle = (page: Page) =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))));
+
+/**
+ * The roles' layout: each phrase's lines, the shared box, Pause, and any text running under Pause. Measured where each
+ * phrase rests when it is the one showing: the waiting and leaving phrases are invisible and offset 0.35em for their
+ * transitions, so their translate is switched off while measuring (it reported every hidden phrase 13 px lower).
+ */
+const rolesLayout = (page: Page) =>
+  page.evaluate(() => {
+    const rest = document.createElement("style");
+    rest.textContent = ".slots > span { translate: none !important; transition: none !important; }";
+    document.head.append(rest);
+    const box = document.querySelector(".slots")!.getBoundingClientRect();
+    const pause = document.querySelector(".roles .tool")!.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(document.querySelector(".cycle")!).lineHeight);
+    const phrases = [...document.querySelectorAll(".slots > span")].map((s) => {
+      const range = document.createRange();
+      range.selectNodeContents(s);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+      const under = rects.filter((r) => r.right > pause.left + 0.5 && r.left < pause.right - 0.5 && r.bottom > pause.top + 0.5 && r.top < pause.bottom - 0.5);
+      return {
+        lines: new Set(rects.map((r) => Math.round(r.top))).size,
+        // Space between the box's edges and the phrase's first and last lines (less than half a line = none).
+        above: Math.min(...rects.map((r) => r.top)) - box.top,
+        below: box.bottom - Math.max(...rects.map((r) => r.bottom)),
+        underPause: Math.max(0, ...under.map((r) => Math.round(Math.min(r.right, pause.right) - pause.left))),
+      };
+    });
+    rest.remove();
+    return { lh, box: { top: box.top, bottom: box.bottom }, pause: { top: pause.top, bottom: pause.bottom }, phrases };
+  });
+
+// Review round 3 (A, P2): with Pause always beside the text, 175-200% text on 320-382 px phones ran "Orchestrating"
+// 38-64 px under Pause. (B, P3): at 150-200% text the phrases can't share one line count, so a short phrase sat over an
+// empty line, between it and Pause. Pause must never cover a phrase (it moves below when the text column gets narrow,
+// a rem container query), and whichever phrase shows must sit directly on Pause: beside it with every phrase filling
+// the same lines, or above it with the spare line (if any) above the phrase, never between the phrase and Pause.
+for (const fonts of ["web", "blocked"] as const)
+  test(`roles at 100-200% text, 320-416 px (${fonts} fonts): Pause never covers a phrase, and no empty line under one`, async ({ page }) => {
+    test.setTimeout(120_000);
+    if (fonts === "blocked") await page.route("**/*.woff2", (r) => r.abort());
+    await page.setViewportSize({ width: 320, height: 800 });
+    await openIn(page, { reducedMotion: "no-preference" });
+    await hydrated(page);
+    await page.evaluate(() => document.fonts.ready);
+    const bad: string[] = [];
+    for (const pct of [100, 130, 150, 175, 200]) {
+      // After hydration (React resets <html>'s style attribute when it hydrates), as the browser's text size does.
+      await page.evaluate((p) => document.documentElement.style.setProperty("font-size", `${p}%`), pct);
+      for (let width = 320; width <= 416; width += 8) {
+        await page.setViewportSize({ width, height: 800 });
+        await settle(page);
+        const m = await rolesLayout(page);
+        const at = `${pct}% ${width}px`;
+        const half = m.lh / 2;
+        m.phrases.forEach((p, k) => {
+          if (p.underPause) bad.push(`${at}: phrase ${k} runs ${p.underPause} px under Pause`);
+          if (p.below >= half) bad.push(`${at}: an empty line under phrase ${k} (${p.below.toFixed(0)} px)`);
+        });
+        const beside = m.pause.top < m.box.bottom - 0.5;
+        if (beside && new Set(m.phrases.map((p) => p.lines)).size > 1)
+          bad.push(`${at}: Pause beside phrases of ${m.phrases.map((p) => p.lines)} lines`);
+        if (beside) m.phrases.forEach((p, k) => p.above >= half && bad.push(`${at}: an empty line over phrase ${k} beside Pause`));
+        if (!beside && m.pause.top > m.box.bottom + 8) bad.push(`${at}: Pause ${(m.pause.top - m.box.bottom).toFixed(0)} px under the phrase`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+// Review P3: the roles Pause is 32 px tall to sit on the text's baseline; on touch screens its hit area grows to
+// 44 px without changing how it looks.
+test("touch: the roles Pause has a 44 px hit area, and looks the same", async ({ browser }, info) => {
+  test.skip(info.project.name === "firefox", "Playwright's Firefox has no touch (pointer: coarse) emulation");
+  const context = await browser.newContext({ hasTouch: true, isMobile: info.project.name === "chromium", viewport: { width: 360, height: 780 } });
+  const page = await context.newPage();
+  await page.goto("/");
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "coarse pointer emulation").toBe(true);
+  await hydrated(page);
+  const hit = await page.locator(".roles .tool").evaluate((btn) => {
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const at = (px: number, py: number) => btn.contains(document.elementFromPoint(px, py));
+    return {
+      height: r.height,
+      // A 32 px box with a 44 px hit area answers 5 px above and below it; its 42 px width grows to the left.
+      above: at(x, r.top - 5), below: at(x, r.bottom + 5), left: at(r.left - 5, y),
+    };
+  });
+  expect(hit.height, "the visible box keeps its size").toBeLessThan(44);
+  expect(hit).toMatchObject({ above: true, below: true, left: true });
+  await context.close();
+});
+
+// Review P3: a saved motion=paused is the roles' Pause and nothing more. The figure is not a loop (one ~4 s run, then
+// it stops), so it still trains once on load.
+test("motion=paused holds the roles still, and the figure still trains once", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.setItem("motion", "paused"));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.reload();
+  await expect(figure(page)).toHaveAttribute("data-state", "training", { timeout: 8_000 });
+  await expect(cycle(page)).toHaveAttribute("data-state", "still");
+  await trained(page);
+  await expect(result(page)).toHaveText(RESULT);
+  await expect(cycle(page)).toHaveAttribute("data-index", "0");
+});
+
+// Saved preferences from before the redesign (or edited by hand) must never break the page.
+for (const [motion, theme, want] of [
+  ["paused", "dark", { paused: true, theme: "dark" }],
+  ["on", "light", { paused: false, theme: "light" }],
+  ["garbage", "sepia", { paused: false, theme: "system" }],
+] as const)
+  test(`old saved preferences are safe: motion=${motion}, theme=${theme}`, async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto("/");
+    await page.evaluate(([m, t]) => {
+      localStorage.setItem("motion", m);
+      localStorage.setItem("theme", t);
+    }, [motion, theme]);
+    await page.reload();
+    await hydrated(page);
+    await expect(cycle(page)).toHaveAttribute("data-state", want.paused ? "still" : "running");
+    await expect(motionBtn(page)).toHaveAccessibleName(want.paused ? "Resume rotating roles" : "Pause rotating roles");
+    await expect(themeBtn(page)).toHaveText(`Theme: ${want.theme}`);
+    await trained(page);
+    expect(errors).toEqual([]);
+  });
+
+// ---------- Figure 1: the network that trains ----------
+
+test("figure trains on load (training, then done in about 4 s), shows computed numbers, then stops drawing", async ({ page }) => {
+  await countFrames(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __states: [string, number][] };
+    w.__states = [];
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (el.matches?.('[data-testid="figure"]')) w.__states.push([el.dataset.state ?? "", performance.now()]);
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-state"] });
+  });
+  await openIn(page, { reducedMotion: "no-preference" });
+  await trained(page);
+  const states = await page.evaluate(() => (window as unknown as { __states: [string, number][] }).__states);
+  expect(states.map(([s]) => s)).toEqual(["training", "done"]);
+  const took = states[1][1] - states[0][1];
+  expect(took, `training took ${took} ms`).toBeGreaterThan(3_000);
+  expect(took, `training took ${took} ms`).toBeLessThan(6_500);
+  await expect(figure(page)).toHaveAttribute("data-run", "0");
+  await expect(result(page)).toHaveText(RESULT);
+  await expect(figure(page).locator(".fig-step")).toHaveText("step 160 of 160");
+  // Done means done: no animation frame is requested once the run has finished.
+  const before = await frames(page);
+  await page.waitForTimeout(1_000);
+  expect(await frames(page)).toBe(before);
+  // It really drew: the network canvas has ink on it.
+  const inked = await field(page).evaluate((cv) => {
+    const c = cv as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+  expect(inked).toBeGreaterThan(2_000);
+});
+
+test("the caption is real text in the static HTML, computed at build time", async ({ request }) => {
+  const html = (await (await request.get("/")).text()).replaceAll("<!-- -->", ""); // React's text-node separators
+  const m = html.match(/Loss went from \d\.\d\d to \d\.\d{3} in 160 steps, and it now labels \d{1,2} of 24 samples correctly\./);
+  expect(m, "no computed result in the HTML").not.toBeNull();
+  expect(html).toContain("4 inputs, three hidden layers of 7, 8 and 6, 3 outputs, on 24 samples.");
+});
+
+test("Retrain runs again on a new seed and announces its new numbers", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await trained(page);
+  const first = await result(page).textContent();
+  await expect(result(page)).toHaveAttribute("aria-live", "off"); // nothing is announced on load
+  await figure(page).getByRole("button", { name: "Retrain" }).click();
+  await expect(figure(page)).toHaveAttribute("data-state", "training");
+  await expect(figure(page)).toHaveAttribute("data-run", "1");
+  await expect(result(page)).toHaveAttribute("aria-live", "polite");
+  // Review 2: emptying the caption moved everything under it on phones. The previous sentence stays (aria-busy, so
+  // assistive tech waits for the new result) until the new one replaces it.
+  await expect(result(page)).toHaveText(first!);
+  await expect(result(page)).toHaveAttribute("aria-busy", "true");
+  await trained(page);
+  await expect(result(page)).toHaveText(RESULT);
+  await expect(result(page)).not.toHaveAttribute("aria-busy", /.*/);
+  expect(await result(page).textContent()).not.toBe(first);
+});
+
+test("reduced motion switched on mid-run finishes the run at once", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await expect(figure(page)).toHaveAttribute("data-state", "training", { timeout: 8_000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  await expect(figure(page)).toHaveAttribute("data-state", "done", { timeout: 1_500 });
+  await expect(result(page)).toHaveText(RESULT);
+});
+
+// Review P2: a late first frame (a busy main thread) trained every remaining step in one callback. Block the main
+// thread for 1.5 s as training starts; every drawn frame may then advance the counter by at most 4 steps.
+test("a late first frame never trains the rest of the run at once", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __steps: number[]; __blocked: boolean };
+    w.__steps = [];
+    w.__blocked = false;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        // The text node each draw put in (read from the record, not the element, which may have changed since).
+        if (el.classList?.contains("fig-step")) {
+          for (const node of r.addedNodes) {
+            const m = node.textContent?.match(/^step (\d+) of 160$/);
+            if (m) w.__steps.push(Number(m[1]));
+          }
+        }
+        if (!w.__blocked && el.dataset?.testid === "figure" && el.dataset.state === "training") {
+          w.__blocked = true;
+          const end = performance.now() + 1_500;
+          while (performance.now() < end) {}
+        }
+      }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+  });
+  await openIn(page, { reducedMotion: "no-preference" });
+  await trained(page);
+  const steps = await page.evaluate(() => (window as unknown as { __steps: number[] }).__steps);
+  expect(steps.at(-1)).toBe(160);
+  const jumps = steps.slice(1).map((s, i) => s - steps[i]).filter((d) => d > 0);
+  expect(Math.max(...jumps), `steps drawn: ${steps.join(",")}`).toBeLessThanOrEqual(4);
+});
+
+// Review P3: data-state="done" once landed before React rendered the caption, so a reader of the state saw the old
+// result (then empty after Retrain; now the previous one, kept while busy). When "done" is set, the caption already
+// holds the final numbers and is no longer busy.
+test("data-state done is set only once the caption holds the result", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __atDone: string[] };
+    w.__atDone = [];
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (el.dataset?.testid === "figure" && el.dataset.state === "done") {
+          const res = el.querySelector(".result");
+          w.__atDone.push((res?.textContent ?? "") + (res?.hasAttribute("aria-busy") ? " [busy]" : ""));
+        }
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-state"] });
+  });
+  await openIn(page, { reducedMotion: "no-preference" });
+  await trained(page);
+  await figure(page).getByRole("button", { name: "Retrain" }).click();
+  await expect(figure(page)).toHaveAttribute("data-run", "1");
+  await trained(page);
+  const atDone = await page.evaluate(() => (window as unknown as { __atDone: string[] }).__atDone);
+  expect(atDone.length).toBeGreaterThanOrEqual(2);
+  for (const text of atDone) expect(text).toMatch(RESULT);
+});
+
+// Review P3: the step counter's width changed with its digits ("step 9" to "step 10"), a small layout shift in
+// Chromium. Its box is reserved: the same left edge and width for every step.
+test("the step counter keeps one box while it counts", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __boxes: string[] };
+    w.__boxes = [];
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        // Only once the web fonts are in: a font swap legitimately changes the width once.
+        if (el.classList?.contains("fig-step") && document.fonts.status === "loaded") {
+          const b = el.getBoundingClientRect();
+          w.__boxes.push(`${b.left.toFixed(1)}:${b.width.toFixed(1)}`);
+        }
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openIn(page, { reducedMotion: "no-preference" });
+  await trained(page);
+  const boxes = await page.evaluate(() => (window as unknown as { __boxes: string[] }).__boxes);
+  expect(boxes.length).toBeGreaterThan(10);
+  expect([...new Set(boxes)], "step counter boxes (left:width)").toHaveLength(1);
+});
+
+// Review P3: before any script runs, the figure's head said "step 160 of 160", a finished run that hadn't happened.
+// The static HTML says only how long the run is.
+test("before scripts run, the figure head is neutral", async ({ browser }) => {
+  const noJs = await browser.newContext({ javaScriptEnabled: false });
+  const page = await noJs.newPage();
+  await page.goto("/");
+  await expect(page.locator(".fig-step")).toHaveText("160 steps");
+  await noJs.close();
+});
+
+// Review 2: without JavaScript the roles' Pause showed but did nothing. It stays hidden (and out of the accessibility
+// tree) until the page is hydrated, in a box that keeps its space, so it appears without moving anything. Without
+// JavaScript the first role stands still.
+for (const width of [320, 390, 1440])
+  test(`without JavaScript at ${width} px: role 1 stands still, Pause and the scripted tools are hidden, space kept`, async ({ browser }) => {
+    const viewport = { width, height: 900 };
+    const noJs = await browser.newContext({ javaScriptEnabled: false, viewport });
+    const page = await noJs.newPage();
+    await page.goto("/");
+    await expect(page.locator('.slots > [data-slot="on"]')).toHaveText(ROLES[0]);
+    await expect(page.locator('.slots > [data-slot="on"]')).toBeVisible();
+    await expect(page.locator(".cycle")).toHaveAttribute("data-state", "still");
+    await expect(page.getByRole("button", { name: /rotating roles/ })).toHaveCount(0);
+    await expect(page.locator(".roles .tool")).toBeHidden();
+    // Review round 3 (F): Copy email, Retrain, Theme, QR code and Commands need JavaScript too. Hidden the same way.
+    for (const name of SCRIPTED_TOOLS) await expect(page.getByRole("button", { name }), `${name} without JavaScript`).toHaveCount(0);
+    // Leftover (2026-12-04): their kept boxes left empty space where no button would ever come (52 px under Email at
+    // 320 px, where Copy email wraps to its own line). Without JavaScript at all (@media (scripting: none)) they take
+    // no space; while JavaScript is on but not yet hydrated (below) they keep their boxes, so hydration moves nothing.
+    const spaced: string[] = [];
+    for (const el of await page.locator(".page .tool").all()) {
+      await expect(el).toBeHidden();
+      const box = await el.boundingBox();
+      if (box && box.width * box.height > 0) spaced.push(`${(await el.textContent())?.trim()} ${Math.round(box.width)}x${Math.round(box.height)}`);
+    }
+    expect(spaced, "scripted tools that take space without JavaScript").toEqual([]);
+    const [ctas, pair] = await Promise.all([page.locator(".ctas").boundingBox(), page.locator(".ctas .pair").boundingBox()]);
+    expect(ctas!.height, "no empty band under View resume and Email").toBeCloseTo(pair!.height, 0);
+    await noJs.close();
+
+    // The box before hydration: the same HTML with the app's scripts blocked (page.evaluate can't wait for the fonts
+    // in Firefox with JavaScript off).
+    const early = await browser.newContext({ viewport });
+    const pre = await early.newPage();
+    await pre.route((url) => url.pathname.startsWith("/_next/static/") && url.pathname.endsWith(".js"), (r) => r.abort());
+    await pre.goto("/");
+    await pre.evaluate(() => document.fonts.ready);
+    await expect(pre.locator(".roles")).not.toHaveAttribute("data-ready", /.*/);
+    await expect(pre.locator(".roles .tool")).toBeHidden();
+    for (const el of await pre.locator(".page .tool").all()) {
+      await expect(el).toBeHidden();
+      expect((await el.boundingBox())?.height ?? 0, "before hydration a hidden tool keeps its box").toBeGreaterThanOrEqual(24);
+    }
+    const before = (await pre.locator(".roles").boundingBox())!;
+    const placed = (p: Page) =>
+      p.evaluate(() =>
+        [".ctas", ".fig figcaption", ".foot", ".fig"].map((s) => {
+          const r = document.querySelector(s)!.getBoundingClientRect();
+          return `${s} ${Math.round(r.left)},${Math.round(r.top + scrollY)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+        }),
+      );
+    const placedBefore = await placed(pre);
+    await early.close();
+
+    const js = await browser.newContext({ viewport });
+    const live = await js.newPage();
+    await live.goto("/");
+    await hydrated(live);
+    await live.evaluate(() => document.fonts.ready);
+    await expect(motionBtn(live)).toBeVisible();
+    for (const name of SCRIPTED_TOOLS) await expect(live.getByRole("button", { name }), `${name} after hydration`).toBeVisible();
+    const after = (await live.locator(".roles").boundingBox())!;
+    expect(after.height, "the roles box is the same with and without JavaScript").toBeCloseTo(before.height, 0);
+    expect(await placed(live), "the actions, caption and footer keep their place at hydration").toEqual(placedBefore);
+    await js.close();
+  });
+
+test("figure: hidden from assistive tech except its caption, which names it", async ({ page }) => {
+  await page.goto("/");
+  await hydrated(page);
+  for (const cv of await figure(page).locator("canvas").all()) await expect(cv).toHaveAttribute("aria-hidden", "true");
+  await expect(figure(page).locator(".fig-head")).toHaveAttribute("aria-hidden", "true");
+  const fig = page.getByRole("figure");
+  await expect(fig).toHaveCount(1);
+  await expect(fig).toHaveAccessibleName(/^A small network trains in your browser when this page opens/);
+});
+
+// No layout shift while the figure trains and the roles turn: the canvases and the roles line have their boxes before
+// any script runs. Review 2: Retrain emptied the caption and refilled it ~4 s later (outside the 500 ms input window),
+// moving the links by 21-42 px on phones, so a Retrain is part of the run, at 320, 360 and 390 px too.
+// The Layout Instability API is Chromium-only: https://wicg.github.io/layout-instability/
+test("no layout shift from the figure, Retrain or the roles", async ({ page }, info) => {
+  test.skip(info.project.name !== "chromium", "layout-shift entries are Chromium-only");
+  test.setTimeout(120_000); // four viewports, each a ~4 s run, a roles turn and a ~4 s Retrain
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shift: number };
+    w.__shift = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) w.__shift += e.value;
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  for (const vp of [...viewports, { name: "phone-360", width: 360, height: 780 }, { name: "phone-320", width: 320, height: 700 }]) {
+    await page.setViewportSize(vp);
+    await openIn(page, { reducedMotion: "no-preference" });
+    await trained(page);
+    await expect(cycle(page)).toHaveAttribute("data-index", "1", { timeout: 6_000 });
+    await page.waitForTimeout(600); // let the phrase's transition land
+    expect(await page.evaluate(() => (window as unknown as { __shift: number }).__shift), vp.name).toBeLessThan(0.001);
+    await figure(page).getByRole("button", { name: "Retrain" }).click();
+    await expect(figure(page)).toHaveAttribute("data-run", "1");
+    await trained(page);
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => (window as unknown as { __shift: number }).__shift), `${vp.name} after Retrain`).toBeLessThan(0.001);
+  }
+});
+
+// Review round 3 (D, P2): when the web fonts arrived late, the fallback had wrapped differently: on 375/390 px phones
+// Copy email had its own line under View resume and Email, so the row and everything under it jumped 52 px (Chromium
+// CLS 0.148), and the caption lost a line (21 px). (C, P3): at 1440 px the roles box was two lines in the fallback and
+// shrank to one at the swap (CLS 0.029-0.082). The fallbacks are metric-matched local fonts and every measure is in
+// rem, so the fallback wraps like the web font: nothing on screen moves from first paint to the swap, or with the fonts
+// blocked. Every box is sampled each frame in all engines; Chromium also reports layout-shift entries. Like the Layout
+// Instability API, a move counts when the box is in the viewport: Geist is proportional, so no local font wraps every
+// paragraph exactly like it, and a paragraph below the fold may still gain or lose a line (recorded, see design.md).
+const LOAD_TRACK = [".name", ".roles", ".status", ".ctas", ".fig", ".fig figcaption", "#links", ".feat", ".skills", ".foot"];
+for (const fonts of ["late", "blocked"] as const)
+  for (const width of [320, 360, 375, 390, 414, 1024, 1440])
+    test(`web fonts ${fonts} at ${width} px: nothing on screen moves while the page loads`, async ({ page }, info) => {
+      if (fonts === "late")
+        await page.route("**/*.woff2", async (r) => {
+          await new Promise((ok) => setTimeout(ok, 1_200));
+          await r.continue();
+        });
+      else await page.route("**/*.woff2", (r) => r.abort());
+      await page.addInitScript((track: string[]) => {
+        const w = window as unknown as { __moves: string[]; __offscreen: string[]; __shift: number; __early: boolean | null };
+        w.__moves = [];
+        w.__offscreen = [];
+        w.__shift = 0;
+        w.__early = null;
+        try {
+          new PerformanceObserver((list) => {
+            for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) w.__shift += e.value;
+          }).observe({ type: "layout-shift", buffered: true });
+        } catch {
+          // layout-shift entries are Chromium-only; the box sampler below covers every engine.
+        }
+        const last = new Map<string, string>();
+        const sample = () => {
+          // Whether the first sample was drawn before the web fonts were in (it must be, or the test proves nothing).
+          if (w.__early === null) w.__early = ![...document.fonts].some((f) => f.family === "Geist" && f.status === "loaded");
+          for (const sel of track) {
+            const r = document.querySelector(sel)?.getBoundingClientRect();
+            if (!r) continue;
+            const now = `${(r.top + scrollY).toFixed(1)}/${r.height.toFixed(1)}/${r.width.toFixed(1)}`;
+            const prev = last.get(sel);
+            if (prev && prev !== now) {
+              const [a, b] = [prev, now].map((s) => s.split("/").map(Number));
+              // On screen before or after: its top edge is above the fold (the page is not scrolled).
+              const seen = Math.min(a[0], b[0]) - scrollY < innerHeight;
+              if (a.some((v, i) => Math.abs(v - b[i]) > 0.5)) (seen ? w.__moves : w.__offscreen).push(`${Math.round(performance.now())}ms ${sel} ${prev} -> ${now}`);
+            }
+            last.set(sel, now);
+          }
+          requestAnimationFrame(sample);
+        };
+        document.addEventListener("DOMContentLoaded", () => requestAnimationFrame(sample));
+      }, LOAD_TRACK);
+      await page.setViewportSize({ width, height: width >= 1024 ? 900 : 844 });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto("/");
+      await hydrated(page);
+      await page.evaluate(() => document.fonts.ready);
+      const loaded = () => page.evaluate(() => [...document.fonts].filter((f) => !/Fallback/.test(f.family) && f.status === "loaded").map((f) => f.family));
+      if (fonts === "late") await expect.poll(loaded, { timeout: 8_000 }).toEqual(expect.arrayContaining(["Geist", "JetBrains Mono"]));
+      else expect(await loaded(), "web fonts loaded").toEqual([]);
+      await page.waitForTimeout(600); // a re-fit after the swap would land within a frame or two
+      const got = await page.evaluate(() => {
+        const w = window as unknown as { __moves: string[]; __offscreen: string[]; __shift: number; __early: boolean };
+        return { __moves: w.__moves, __offscreen: w.__offscreen, __shift: w.__shift, __early: w.__early };
+      });
+      if (got.__offscreen.length) await info.attach("below the fold", { body: got.__offscreen.join("\n"), contentType: "text/plain" });
+      expect(got.__early, "first frame drawn in the fallback fonts").toBe(true);
+      expect(got.__moves, "boxes that moved").toEqual([]);
+      expect(got.__shift, "Chromium layout-shift score").toBeLessThan(0.001);
+    });
+
+// Leftover (2026-12-04): without JavaScript, Firefox never loaded the metric-matched fallback faces before the web fonts
+// arrived (it loads a later family in font-family only once the one before it has loaded or failed), so it drew the
+// plain system fonts and the late swap moved the page: Copy email's kept box wrapped under Email at 360 px (52 px,
+// gone now that the tools take no space without JavaScript), the caption gained a line at 320 px (21 px) and the
+// skills sentence at 1440 px (19 px). globals.css's body::before/::after make every engine load the fallback faces
+// with no script. Page scripts are off, so the boxes are read twice (Playwright's evaluate still works): once in the
+// fallback, once after the web fonts arrive.
+for (const width of [320, 360, 390, 1440])
+  test(`without JavaScript, late web fonts at ${width} px: nothing on screen moves at the swap`, async ({ browser }) => {
+    const height = width >= 1024 ? 900 : 844;
+    const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height } });
+    const page = await ctx.newPage();
+    await page.route("**/*.woff2", async (r) => {
+      await new Promise((ok) => setTimeout(ok, 2_500));
+      await r.continue();
+    });
+    const grab = () =>
+      page.evaluate((track) => {
+        const boxes: Record<string, string> = {};
+        for (const sel of track) {
+          const r = document.querySelector(sel)?.getBoundingClientRect();
+          if (r && r.top + scrollY < innerHeight) boxes[sel] = `${(r.top + scrollY).toFixed(1)}/${r.height.toFixed(1)}/${r.width.toFixed(1)}`;
+        }
+        const geist = [...document.fonts].some((f) => f.family === "Geist" && f.status === "loaded");
+        return { boxes, geist, fallbacks: [...document.fonts].filter((f) => / Fallback ./.test(f.family) && f.status === "loaded").map((f) => f.family) };
+      }, LOAD_TRACK);
+    await page.goto("/", { waitUntil: "commit" });
+    await page.waitForSelector(".foot", { state: "attached" });
+    // Firefox applies the fallback faces 25-110 ms after its first paint (a known limit, design.md): read once a sans
+    // and a mono fallback face are in, or after 0.6 s if none is, well before the web fonts (2.5 s late).
+    await expect
+      .poll(async () => (await grab()).fallbacks.length, { timeout: 600 })
+      .toBeGreaterThanOrEqual(2)
+      .catch(() => {});
+    await page.waitForTimeout(200);
+    const early = await grab();
+    expect(early.geist, "the early read is before the web fonts").toBe(false);
+    await expect.poll(async () => (await grab()).geist, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(300);
+    const late = await grab();
+    await ctx.close();
+    const moved = Object.keys(early.boxes).filter((k) => early.boxes[k] !== late.boxes[k]).map((k) => `${k} ${early.boxes[k]} -> ${late.boxes[k]}`);
+    expect(moved, `boxes on screen that moved at the swap (fallback faces loaded early: ${early.fallbacks.join(", ") || "none"})`).toEqual([]);
+  });
+
+// ---------- footer: Theme, QR code, Commands ----------
+
+test("the footer holds Theme, QR code and Commands, in that order", async ({ page }) => {
+  await page.goto("/");
+  await hydrated(page);
+  const names = await page.locator(".foot button").evaluateAll((bs) =>
+    bs.filter((b) => b.getClientRects().length).map((b) => {
+      const copy = b.cloneNode(true) as Element;
+      copy.querySelector("kbd")?.remove(); // the shortcut keycap
+      return copy.textContent!.trim();
+    }),
+  );
+  expect(names).toEqual(["Theme: system", "QR code", "Commands"]);
+  await expect(page.locator(".identity").getByRole("button", { name: /Theme|QR/ })).toHaveCount(0);
+});
+
+// T1: the browser UI colour follows a manual mode, from the first paint (pre-paint script) and after hydration.
+// The effective colour is the first theme-color meta whose media matches (HTML spec). Exactly two metas, always:
+// a pre-paint change to `content` once made React's hydration insert a duplicate.
+test("theme-color follows a manual colour mode, and System restores the media metas", async ({ page }) => {
+  const DARK = "#0c0d0f";
+  const LIGHT = "#fcfcfd";
+  const SYSTEM = [`(prefers-color-scheme: dark) ${DARK}`, `(prefers-color-scheme: light) ${LIGHT}`];
+  const metas = () =>
+    page.locator('meta[name="theme-color"]').evaluateAll((ms) => ms.map((m) => `${m.getAttribute("media")} ${m.getAttribute("content")}`));
+  const effective = () =>
+    page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+      return { count: all.length, color: all.find((m) => !m.media || matchMedia(m.media).matches)?.content };
+    });
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const all = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+      (window as unknown as { __tc: unknown }).__tc = {
+        count: all.length,
+        color: all.find((m) => !m.media || matchMedia(m.media).matches)?.content,
+      };
+    });
+  });
   await openIn(page, { colorScheme: "light" });
-  const group = page.getByRole("group", { name: "Colour mode" });
-  await expect(group.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
-  await group.getByRole("button", { name: "Dark" }).click();
+  await hydrated(page);
+  expect(await metas()).toEqual(SYSTEM);
+  expect(await effective()).toEqual({ count: 2, color: LIGHT });
+  await chooseTheme(page, "dark");
+  await expect.poll(effective).toEqual({ count: 2, color: DARK });
+  await page.reload();
+  expect(await page.evaluate(() => (window as unknown as { __tc: unknown }).__tc)).toEqual({ count: 2, color: DARK }); // before hydration
+  await hydrated(page);
+  expect(await effective()).toEqual({ count: 2, color: DARK });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await chooseTheme(page, "light");
+  await expect.poll(effective).toEqual({ count: 2, color: LIGHT });
+  await chooseTheme(page, "system");
+  await expect.poll(metas).toEqual(SYSTEM);
+  expect(await effective()).toEqual({ count: 2, color: DARK }); // the emulated dark scheme
+});
+
+// T1 after a client-side navigation: the route change makes Next render the viewport's theme-color metas again with
+// their own media queries, so a manual mode must be re-applied after every route change, not only at first paint.
+test("theme-color keeps a manual mode across a client-side navigation (Back to links)", async ({ page }) => {
+  const fixture = readFileSync(path.resolve("e2e/fixtures/resume-fixture.pdf"));
+  await page.route("https://abhinesh.codes/resume.pdf", (route) =>
+    route.fulfill({ status: 200, body: fixture, headers: { "content-type": "application/pdf", "access-control-allow-origin": "*" } }),
+  );
+  const effective = () =>
+    page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+      return { count: all.length, color: all.find((m) => !m.media || matchMedia(m.media).matches)?.content };
+    });
+  await openIn(page, { colorScheme: "light" });
+  await hydrated(page);
+  await chooseTheme(page, "dark");
+  await expect.poll(effective).toEqual({ count: 2, color: "#0c0d0f" });
+  await resume(page).click();
+  await expect(page).toHaveURL(/\/resume\/$/);
+  await expect(page.locator(".viewer")).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+  expect(await effective()).toEqual({ count: 2, color: "#0c0d0f" });
+  // A marker on window survives only a client-side navigation, which proves Back is one.
+  await page.evaluate(() => ((window as unknown as { __spa: number }).__spa = 1));
+  await page.getByRole("link", { name: "Back to links" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Abhinesh Gangwar" })).toBeVisible();
+  await hydrated(page);
+  expect(await page.evaluate(() => (window as unknown as { __spa?: number }).__spa)).toBe(1);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(8, 9, 10)");
+  // Settle: let any late head update land, then the manual mode must still be the effective colour.
+  await page.waitForTimeout(500);
+  expect(await effective()).toEqual({ count: 2, color: "#0c0d0f" });
+});
+
+test("the Theme button steps System, Light, Dark, overrides the OS and persists", async ({ page }) => {
+  await openIn(page, { colorScheme: "light" });
+  await hydrated(page);
+  await expect(themeBtn(page)).toHaveText("Theme: system");
+  await themeBtn(page).click();
+  await expect(themeBtn(page)).toHaveText("Theme: light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await themeBtn(page).click();
+  await expect(themeBtn(page)).toHaveText("Theme: dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(12, 13, 15)");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("group", { name: "Colour mode" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("group", { name: "Colour mode" }).getByRole("button", { name: "System" }).click();
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(250, 250, 250)");
+  await hydrated(page);
+  await expect(themeBtn(page)).toHaveText("Theme: dark");
+  await themeBtn(page).click();
+  await expect(themeBtn(page)).toHaveText("Theme: system");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(252, 252, 253)");
+});
+
+test("a theme change redraws the finished figure in the new colours, without a new run", async ({ page }) => {
+  await openIn(page, { colorScheme: "light", reducedMotion: "reduce" });
+  await trained(page);
+  const pixels = () => field(page).evaluate((cv) => (cv as HTMLCanvasElement).toDataURL());
+  const light = await pixels();
+  await chooseTheme(page, "dark");
+  await expect.poll(pixels).not.toBe(light);
+  await expect(figure(page)).toHaveAttribute("data-run", "0");
+  await expect(figure(page)).toHaveAttribute("data-state", "done");
 });
 
 test("copy email: success message", async ({ page, context }, info) => {
   test.skip(info.project.name !== "chromium", "clipboard permissions are Chromium-only in Playwright");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
+  await hydrated(page);
   await page.getByRole("button", { name: "Copy email" }).click();
   await expect(page.getByRole("status")).toHaveText("Copied work.abhinesh@gmail.com");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("work.abhinesh@gmail.com");
@@ -344,13 +1277,35 @@ test("copy email: failure shows the address instead", async ({ page }) => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) } });
   });
   await page.goto("/");
+  await hydrated(page);
   await page.getByRole("button", { name: "Copy email" }).click();
   await expect(page.getByRole("status")).toHaveText("Couldn't copy. The address is work.abhinesh@gmail.com");
 });
 
-test("QR dialog opens, traps focus natively and closes with Escape", async ({ page, request }) => {
+// F12: the message overlays the page (a fixed toast) instead of pushing the actions down.
+for (const vp of viewports)
+  test(`copy email toast never shifts the layout ${vp.name}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) } });
+    });
+    await page.setViewportSize(vp);
+    await openIn(page, { reducedMotion: "reduce" });
+    await hydrated(page);
+    const status = page.getByRole("status");
+    await expect(status).toBeAttached(); // the live region exists before any message, so the message is announced
+    const before = (await page.locator(".ctas").boundingBox())!;
+    const sheet = (await page.locator(".identity").boundingBox())!;
+    await page.getByRole("button", { name: "Copy email" }).click();
+    await expect(status).toHaveText("Couldn't copy. The address is work.abhinesh@gmail.com");
+    expect((await page.locator(".ctas").boundingBox())!.y).toBe(before.y);
+    expect((await page.locator(".identity").boundingBox())!.height).toBe(sheet.height);
+    await expect(status).toBeInViewport({ ratio: 1 });
+  });
+
+test("QR dialog opens from the footer, traps focus natively and closes with Escape", async ({ page, request }) => {
   await page.goto("/");
-  const trigger = page.getByRole("button", { name: "Show QR code" });
+  await hydrated(page);
+  const trigger = page.locator(".foot").getByRole("button", { name: "QR code" });
   // Keyboard path: Safari/WebKit never focuses a button on mouse click, so focus-return is a keyboard concern.
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -372,6 +1327,7 @@ test("keyboard: skip link first, then reaches every link", async ({ page }, info
   test.skip(info.project.name === "webkit", "Safari's default Tab order skips links");
   const tab = "Tab";
   await page.goto("/");
+  await hydrated(page);
   await page.keyboard.press(tab);
   const skip = page.getByRole("link", { name: "Skip to links" });
   await expect(skip).toBeFocused();
@@ -386,103 +1342,147 @@ test("keyboard: skip link first, then reaches every link", async ({ page }, info
   expect(seen.size).toBeGreaterThanOrEqual(links - 1);
 });
 
-test("View resume's travelling border runs, pauses, and stops for reduced motion", async ({ page }) => {
-  await openIn(page, { reducedMotion: "no-preference" });
-  const ring = (prop: "animationName" | "animationPlayState") =>
-    page.locator(".cta").evaluate((el, p) => getComputedStyle(el, "::before")[p], prop);
-  expect(await ring("animationName")).toBe("orbit");
-  // Matches the portfolio's Download Resume button: mono label with a file icon.
-  expect(await page.locator(".cta").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/JetBrains Mono/);
-  await expect(page.locator(".cta svg")).toHaveCount(1);
-  // Regression: the ring once painted over the button fill (isolation + negative z-index). The fill must be its
-  // own layer above the ring, so the label always sits on a solid colour.
-  const layers = await page.locator(".cta").evaluate((el) => ({
-    ring: getComputedStyle(el, "::before").zIndex,
-    fill: getComputedStyle(el, "::after").zIndex,
-    fillColor: getComputedStyle(el, "::after").backgroundColor,
-  }));
-  expect(Number(layers.ring)).toBeLessThan(Number(layers.fill));
-  expect(layers.fillColor).not.toBe("rgba(0, 0, 0, 0)");
-  await page.getByRole("button", { name: "Pause background animation" }).click();
-  await expect.poll(() => ring("animationPlayState")).toBe("paused");
-  await page.getByRole("button", { name: "Pause background animation" }).click(); // leave motion on for later tests
-  await openIn(page, { reducedMotion: "reduce" });
-  expect(await ring("animationName")).toBe("none");
-});
-
-test("status: real text immediately, dot hidden from assistive tech", async ({ page }) => {
-  await openIn(page, { reducedMotion: "no-preference" });
-  const status = page.locator(".status");
-  await expect(status).toHaveText("Open to SWE or ML internships");
-  await expect(status.locator(".dot")).toHaveAttribute("aria-hidden", "true");
-});
-
-test("link rows: an accent bar grows on hover and on keyboard focus", async ({ page }) => {
-  await openIn(page, { colorScheme: "dark", reducedMotion: "no-preference" });
-  const link = page.getByRole("link", { name: /GitHub/ });
-  const bar = () => link.evaluate((el) => getComputedStyle(el, "::before").transform);
-  expect(await bar()).toBe("matrix(1, 0, 0, 0, 0, 0)"); // scaleY(0) at rest
-  await link.hover();
-  await expect.poll(bar).toBe("matrix(1, 0, 0, 1, 0, 0)");
-  expect(await link.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)).toBe("rgb(124, 156, 255)");
-  await page.mouse.move(0, 0);
-  await expect.poll(bar).toBe("matrix(1, 0, 0, 0, 0, 0)");
-  await link.focus();
-  await expect.poll(bar).toBe("matrix(1, 0, 0, 1, 0, 0)");
-});
-
-test("View resume leans toward a nearby pointer and Pause turns that off", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openIn(page, { colorScheme: "dark", reducedMotion: "no-preference" });
-  await animationsDone(page);
-  const cta = page.locator(".cta");
-  const box = (await cta.boundingBox())!;
-  await page.mouse.move(box.x + box.width + 20, box.y + box.height / 2 + 10);
-  await page.mouse.move(box.x + box.width + 25, box.y + box.height / 2 + 12);
-  await expect.poll(() => cta.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mx"))).toMatch(/^[1-8](\.\d)?px$/);
-  await expect.poll(() => cta.evaluate((el) => getComputedStyle(el).transform)).not.toBe("none");
-  await page.getByRole("button", { name: "Pause background animation" }).click();
-  await page.mouse.move(box.x + box.width + 20, box.y + box.height / 2 + 10);
-  await expect.poll(() => cta.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
-});
-
-test("type uses one scale: at most six distinct font sizes on the page", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  const sizes = await page.evaluate(() => {
-    const set = new Set<string>();
-    for (const el of document.querySelectorAll("body *")) {
-      const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
-      if (own && el.getClientRects().length) set.add(getComputedStyle(el).fontSize);
-    }
-    return [...set].map(parseFloat).sort((a, b) => a - b);
-  });
-  expect(sizes.length, `sizes: ${sizes.join(", ")}`).toBeLessThanOrEqual(6);
-  for (const s of sizes) expect([12, 14, 16, 18, 22, 72], `unexpected ${s}px`).toContain(s);
-});
-
-test("desktop: the toolbar sits inside the identity sheet, below the actions", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await animationsDone(page);
-  await expect(page.locator(".identity .tools")).toHaveCount(1);
-  const tools = (await page.locator(".tools").boundingBox())!;
-  const ctas = (await page.locator(".ctas").boundingBox())!;
-  expect(tools.y).toBeGreaterThan(ctas.y + ctas.height);
-  await expect(page.locator(".tools")).toBeInViewport({ ratio: 1 });
-});
+// ---------- command menu ----------
 
 test.describe("command menu", () => {
   const menu = (page: Page) => page.getByRole("dialog", { name: "Command menu" });
   const box = (page: Page) => page.getByRole("combobox", { name: "Search commands" });
-  const opener = (page: Page) => page.getByRole("button", { name: "Open command menu" });
+  const opener = (page: Page) => page.locator(".foot").getByRole("button", { name: "Commands" });
 
-  test("Ctrl+K opens it, typing filters, arrows move, Enter opens the resume", async ({ page }) => {
+  for (const [platform, keys, label] of [
+    ["Win32", "ctrl", "Ctrl K"],
+    ["MacIntel", "mac", `${String.fromCodePoint(0x2318)} K`],
+  ] as const)
+    test(`shortcut keycap follows the platform (${platform}) and shows once`, async ({ page }) => {
+      await page.addInitScript((p) => {
+        Object.defineProperty(navigator, "userAgentData", { value: undefined, configurable: true });
+        Object.defineProperty(navigator, "platform", { value: p, configurable: true });
+      }, platform);
+      await page.goto("/");
+      await hydrated(page);
+      await expect(page.locator(".cmd")).toHaveAttribute("data-keys", keys);
+      await expect(page.locator(".cmd kbd")).toHaveText(label);
+      await expect(page.locator("kbd")).toHaveCount(2); // the Commands button and the menu's Esc keycap
+      await page.keyboard.press(keys === "mac" ? "Meta+k" : "Control+k");
+      await expect(menu(page)).toBeVisible();
+    });
+
+  test("commands are grouped (Open, Profiles, Actions, Display) and arrows cross the groups", async ({ page }) => {
+    // Full motion: all 16 commands. Under reduced motion the roles' pause is left out (its own test below).
+    await openIn(page, { reducedMotion: "no-preference" });
+    await hydrated(page);
+    await page.keyboard.press("Control+k");
+    const list = page.getByRole("listbox", { name: "Commands" });
+    const groupsIn = list.getByRole("group");
+    await expect(groupsIn).toHaveCount(4);
+    for (const [name, count] of [["Open", 3], ["Profiles", 6], ["Actions", 3], ["Display", 4]] as const) {
+      await expect(list.getByRole("group", { name }).getByRole("option")).toHaveCount(count);
+    }
+    await page.keyboard.press("Home");
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-3");
+    await expect(list.getByRole("group", { name: "Profiles" }).locator("#cmd-3")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("End");
+    await expect(list.getByRole("group", { name: "Display" }).locator("#cmd-15")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown"); // wraps to the first group
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
+    // Filtering hides empty groups; every option keeps a detail.
+    await box(page).fill("git");
+    await expect(groupsIn).toHaveCount(1);
+    await expect(list.getByRole("group", { name: "Profiles" })).toBeVisible();
+    await box(page).fill("");
+    const details = await list.locator('[role="option"] .detail').allTextContents();
+    expect(details).toHaveLength(16);
+    for (const d of details) expect(d.trim(), "empty detail").not.toBe("");
+  });
+
+  test("touch: a real Close button replaces the Esc keycap, and the search keeps its width at 320 px", async ({ browser }, info) => {
+    test.skip(info.project.name === "firefox", "Playwright's Firefox has no touch (pointer: coarse) emulation");
+    const context = await browser.newContext({ hasTouch: true, isMobile: info.project.name === "chromium", viewport: { width: 320, height: 640 } });
+    const page = await context.newPage();
+    await page.goto("/");
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "coarse pointer emulation").toBe(true);
+    await hydrated(page);
+    await expect(opener(page).locator("kbd")).toBeHidden(); // no shortcut on a touch screen
+    await opener(page).click();
+    await expect(menu(page)).toBeVisible();
+    const close = menu(page).getByRole("button", { name: "Close" });
+    await expect(close).toBeVisible();
+    await expect(menu(page).locator("kbd")).toBeHidden();
+    expect((await box(page).boundingBox())!.width).toBeGreaterThanOrEqual(150);
+    // N2: the whole placeholder fits beside the Close button (it was cut off at 320 px).
+    await page.evaluate(() => document.fonts.ready);
+    const fit = await box(page).evaluate((el: HTMLInputElement) => {
+      const cs = getComputedStyle(el);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      return { text: ctx.measureText(el.placeholder).width, room: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+    });
+    expect(fit.text, "placeholder is cut off").toBeLessThanOrEqual(fit.room);
+    const target = (await close.boundingBox())!;
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    await close.click();
+    await expect(menu(page)).toBeHidden();
+    await context.close();
+  });
+
+  // Item 4: with a 32 px browser font at 390 px, a long label wraps inside its row.
+  test("options stay inside the menu with a 32 px root font at 390 px", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openIn(page, { reducedMotion: "reduce" });
+    await hydrated(page);
+    await page.evaluate(() => (document.documentElement.style.fontSize = "32px"));
+    await page.keyboard.press("Control+k");
+    await expect(menu(page)).toBeVisible();
+    const over = await page.getByRole("listbox", { name: "Commands" }).evaluate((list) => {
+      const edge = list.getBoundingClientRect().right;
+      return [...list.querySelectorAll('[role="option"]')].flatMap((o) => {
+        const label = o.firstElementChild!.getBoundingClientRect();
+        const row = o.getBoundingClientRect();
+        const bad = o.scrollWidth > o.clientWidth + 0.5 || label.right > row.right + 0.5 || row.right > edge + 0.5;
+        return bad ? [`${o.textContent} scroll ${o.scrollWidth}/${o.clientWidth} label ${label.right} row ${row.right} list ${edge}`] : [];
+      });
+    });
+    expect(over).toEqual([]);
+  });
+
+  // N1: a menu scrolled down and closed opens again at the top of its list.
+  test("reopening the menu starts the list at the top", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await openIn(page, { reducedMotion: "reduce" });
+    await hydrated(page);
+    await page.keyboard.press("Control+k");
+    const list = page.getByRole("listbox", { name: "Commands" });
+    const scroll = () => list.evaluate((el) => ({ top: el.scrollTop, room: el.scrollHeight - el.clientHeight }));
+    expect((await scroll()).room, "the list must scroll for this test").toBeGreaterThan(0);
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight)); // a wheel or touch scroll
+    expect((await scroll()).top).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toBeHidden();
+    await page.keyboard.press("Control+k");
+    await expect(menu(page)).toBeVisible();
+    expect((await scroll()).top).toBe(0);
+  });
+
+  test("fine pointer: the Esc keycap shows and the Close button is hidden", async ({ page }) => {
+    await page.goto("/");
+    await hydrated(page); // the shortcut listener is attached on hydration
+    await page.keyboard.press("Control+k");
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).locator("kbd")).toBeVisible();
+    await expect(menu(page).getByRole("button", { name: "Close" })).toBeHidden();
+  });
+
+  test("Ctrl+K opens it on Open resume, typing filters, arrows move, Enter opens the resume", async ({ page }) => {
     await page.goto("/");
     await expect(opener(page)).toHaveAttribute("aria-keyshortcuts", "Control+K Meta+K");
+    await hydrated(page); // the shortcut listener is attached on hydration
     await page.keyboard.press("Control+k");
     await expect(menu(page)).toBeVisible();
     await expect(box(page)).toBeFocused();
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
     await expect(page.getByRole("option")).toHaveCount(16);
     await box(page).fill("git");
     await expect(page.getByRole("option")).toHaveText([/^GitHubstrange-exe$/]);
@@ -499,8 +1499,9 @@ test.describe("command menu", () => {
     await expect(page).toHaveURL(/\/resume\/$/);
   });
 
-  test("empty state, Escape closes, focus returns to the command bar", async ({ page }) => {
+  test("empty state, Escape closes, focus returns to the Commands button", async ({ page }) => {
     await page.goto("/");
+    await hydrated(page);
     await opener(page).focus();
     await page.keyboard.press("Enter");
     await expect(menu(page)).toBeVisible();
@@ -515,83 +1516,127 @@ test.describe("command menu", () => {
     await expect(menu(page)).toBeHidden();
   });
 
-  test("actions run through the page's own tools: theme and copy email", async ({ page }) => {
+  test("actions run through the page's own tools: theme, copy email, pausing the roles", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) } });
     });
-    await openIn(page, { colorScheme: "light" });
+    await openIn(page, { colorScheme: "light", reducedMotion: "no-preference" });
+    await hydrated(page);
     await page.keyboard.press("Control+k");
     await box(page).fill("theme: dark");
     await page.keyboard.press("Enter");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(themeBtn(page)).toHaveText("Theme: dark");
     await expect(menu(page)).toBeHidden();
     await page.keyboard.press("Control+k");
     await box(page).fill("copy");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("status")).toHaveText("Couldn't copy. The address is work.abhinesh@gmail.com");
+    await page.keyboard.press("Control+k");
+    await box(page).fill("roles");
+    await page.keyboard.press("Enter");
+    await expect(cycle(page)).toHaveAttribute("data-state", "still");
+    await expect(motionBtn(page)).toHaveAccessibleName("Resume rotating roles");
+  });
+
+  // Review P3: with reduced motion the roles never move and their Pause is hidden, so the menu doesn't offer it either.
+  test("reduced motion: the menu has no roles pause command", async ({ page }) => {
+    await openIn(page, { reducedMotion: "reduce" });
+    await hydrated(page);
+    await page.keyboard.press("Control+k");
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole("option")).toHaveCount(15);
+    await box(page).fill("roles");
+    // Only the menu's empty state, itself a disabled option.
+    await expect(menu(page).getByRole("option")).toHaveText(["No match. Try resume, email or GitHub."]);
+    // Switched back to full motion, the command returns.
+    await page.keyboard.press("Escape");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.keyboard.press("Control+k");
+    await box(page).fill("roles");
+    await expect(menu(page).getByRole("option", { name: /Pause or resume the roles/ })).toHaveCount(1);
   });
 
   test("open menu passes axe in both modes", async ({ page }) => {
     for (const scheme of ["light", "dark"] as const) {
       await openIn(page, { colorScheme: scheme, reducedMotion: "reduce" });
+      await hydrated(page);
       await page.keyboard.press("Control+k");
       await expect(menu(page)).toBeVisible();
       const axe = await new AxeBuilder({ page }).include(".palette").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       expect(axe.violations.map((v) => `${scheme} ${v.id}: ${v.nodes.length}`)).toEqual([]);
     }
   });
+});
 
-  test("the typed text is decorative and stops when motion is paused", async ({ page }) => {
-    await openIn(page, { reducedMotion: "no-preference" });
-    await expect(page.locator(".cmd .typed")).toHaveAttribute("aria-hidden", "true");
-    // It changes while motion runs...
-    const first = await page.locator(".cmd .typed").textContent();
-    await expect.poll(() => page.locator(".cmd .typed").textContent(), { timeout: 6_000 }).not.toBe(first);
-    // ...and freezes once paused.
-    await page.getByRole("button", { name: "Pause background animation" }).click();
-    const frozen = await page.locator(".cmd .typed").textContent();
-    await page.waitForTimeout(600);
-    expect(await page.locator(".cmd .typed").textContent()).toBe(frozen);
-    await page.getByRole("button", { name: "Pause background animation" }).click();
+// ---------- tokens, shape, tall screens ----------
+
+// F16/R4: on a tall screen the page fills the viewport (the footer ends at the bottom, no empty band); when the
+// content is taller, the footer simply follows it. Either way the footer is the last thing on the page.
+for (const vp of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 1024, height: 1366 }])
+  test(`${vp.width}x${vp.height}: the footer ends the page, at the bottom of the viewport or below it`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await openIn(page, { reducedMotion: "reduce" });
+    const m = await page.evaluate(() => {
+      const f = document.querySelector(".foot")!.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(document.querySelector(".page")!).paddingBottom);
+      return { bottom: f.bottom + scrollY, pad, vh: innerHeight, docH: document.documentElement.scrollHeight };
+    });
+    expect(m.docH).toBeGreaterThanOrEqual(m.vh);
+    expect(Math.abs(m.bottom + m.pad - m.docH)).toBeLessThanOrEqual(1);
   });
+
+test("phone: nothing stretches, the footer follows the content", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openIn(page, { reducedMotion: "reduce" });
+  const m = await page.evaluate(() => {
+    const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+    return { moreBottom: r(".more").bottom, lastBottom: r(".skills").bottom, footTop: r(".foot").top };
+  });
+  expect(Math.abs(m.moreBottom - m.lastBottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(m.footTop - m.moreBottom - 40)).toBeLessThanOrEqual(1); // the page's 40 px gap
 });
 
-// Unrotated: the matrix's rotation terms are identity. perspective() alone still adds a depth term (m34), so a
-// flat card is not literally an identity matrix.
-const flat = (t: string) => {
-  if (t === "none" || t.startsWith("matrix(")) return true;
-  const m = t.slice(9, -1).split(",").map(Number); // matrix3d(...)
-  return [m[0] - 1, m[1], m[2], m[4], m[5] - 1, m[6], m[8], m[9]].every((v) => Math.abs(v) < 1e-3);
-};
-
-test("featured card tilts toward the pointer, settles when it leaves, and Pause turns it off", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openIn(page, { colorScheme: "dark", reducedMotion: "no-preference" });
-  const shell = page.locator(".shell");
-  const transform = () => shell.evaluate((el) => getComputedStyle(el).transform);
-  await animationsDone(page);
-  const box = (await shell.boundingBox())!;
-  expect(flat(await transform())).toBe(true);
-  await page.mouse.move(box.x + 30, box.y + 20);
-  await page.mouse.move(box.x + 40, box.y + 24);
-  await expect.poll(() => shell.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--tx"))).toMatch(/^-0\.\d+$/);
-  await expect.poll(async () => flat(await transform())).toBe(false);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height + 400); // off the card
-  await expect.poll(async () => flat(await transform()), { timeout: 3_000 }).toBe(true);
-  await page.getByRole("button", { name: "Pause background animation" }).click();
-  await page.mouse.move(box.x + 30, box.y + 20);
-  await page.mouse.move(box.x + 40, box.y + 24);
-  await expect.poll(() => shell.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--tx"))).toMatch(/^-0\.\d+$/);
-  await expect.poll(transform, { timeout: 3_000 }).toBe("none"); // settles flat through its transition
+// T2: one dark palette, right in all six OS scheme x colour mode combinations.
+test("one dark palette: every OS scheme and colour mode resolves to the right tokens", async ({ page }) => {
+  const css = readFileSync(path.resolve("app/globals.css"), "utf8");
+  for (const token of ["--bg", "--tint", "--rule", "--text", "--muted", "--accent", "--ink", "--mark"])
+    expect(css.match(new RegExp(`^\\s*${token}:`, "gm")), `${token} declared more than once`).toHaveLength(1);
+  const DARK = { bg: "rgb(12, 13, 15)", text: "rgb(242, 243, 245)", accent: "rgb(134, 162, 255)", ink: "242 243 245", scheme: "dark" };
+  const LIGHT = { bg: "rgb(252, 252, 253)", text: "rgb(22, 22, 22)", accent: "rgb(47, 84, 235)", ink: "22 22 22", scheme: "light" };
+  for (const os of ["light", "dark"] as const) {
+    await openIn(page, { colorScheme: os, reducedMotion: "reduce" });
+    for (const mode of ["system", "light", "dark"] as const) {
+      const got = await page.evaluate((mode) => {
+        const d = document.documentElement;
+        if (mode === "system") delete d.dataset.theme;
+        else d.dataset.theme = mode;
+        const probe = document.createElement("span");
+        document.body.append(probe);
+        const color = (t: string) => ((probe.style.color = `var(${t})`), getComputedStyle(probe).color);
+        const res = { bg: getComputedStyle(document.body).backgroundColor, text: color("--text"), accent: color("--accent"), ink: getComputedStyle(d).getPropertyValue("--ink").trim(), scheme: getComputedStyle(d).colorScheme };
+        probe.remove();
+        return res;
+      }, mode);
+      expect(got, `${os} OS, ${mode} mode`).toEqual(mode === "dark" || (mode === "system" && os === "dark") ? DARK : LIGHT);
+    }
+  }
 });
 
-test("content: https links, valid Person JSON-LD, decorative background hidden from AT", async ({ page }) => {
+// Converged: square everywhere (IBM) and no drop shadows; brand assets use the live palette, not Precision's.
+test("square geometry, no shadows, and brand assets use the live palette", async ({ page }) => {
+  const css = readFileSync(path.resolve("app/globals.css"), "utf8");
+  expect(css.split("\n").filter((l) => /border-radius/.test(l)), "a radius in the stylesheet").toEqual([]);
+  expect(css.split("\n").filter((l) => /box-shadow:[^;]*\d+px \d+px/.test(l)), "a drop shadow").toEqual([]);
+  for (const file of ["app/icon.svg", "scripts/gen-images.mjs"]) {
+    const src = readFileSync(path.resolve(file), "utf8").toLowerCase();
+    for (const old of ["#08090a", "#7c9cff", "#f7f8f8", "#8a8f98", "247,248,248"]) expect(src, `${file} still uses ${old}`).not.toContain(old);
+    expect(src, `${file} uses the dark --bg`).toContain("#0c0d0f");
+    expect(src, `${file} uses the dark accent`).toContain("#86a2ff");
+  }
   await page.goto("/");
-  const hrefs = await page.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")!));
-  for (const h of hrefs) expect(h, h).toMatch(/^(https:\/\/|mailto:|#|\/resume\/$)/);
-  await expect(page.getByRole("link", { name: "View resume" })).toHaveAttribute("href", "/resume/");
-  const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
-  expect(ld["@type"]).toBe("Person");
-  expect(ld.sameAs).toHaveLength(6);
-  await expect(page.getByTestId("field")).toHaveAttribute("aria-hidden", "true");
+  const rounded = await page.evaluate(() =>
+    [...document.querySelectorAll("main *")].filter((el) => getComputedStyle(el).borderTopLeftRadius !== "0px").map((el) => el.className),
+  );
+  expect(rounded).toEqual([]);
 });

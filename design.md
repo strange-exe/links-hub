@@ -5,193 +5,296 @@
 - **What:** a link-in-bio hub for Abhinesh Gangwar, at `links.abhinesh.codes`.
 - **Audience:** recruiters and hiring engineers first, peers second.
 - **Primary job:** get a recruiter to the resume (or an email) in one tap; then GitHub, LinkedIn, the portfolio.
-- **Feeling:** modern, motion-led, professional. It must read as the same brand as abhinesh.codes.
+- **Feeling:** exact, calm, a little technical. It must read as the same person as abhinesh.codes (Geist, JetBrains
+  Mono, one blue).
 - **Constraints:** static export, mobile-first, WCAG 2.2 AA, initial JS within ~200 KB gzip.
 
-## Theme: Precision (chosen 2026-10-21, replaces Signal)
+## Theme: Converged (owner's pick, 2026-12-03, replaces Precision)
 
-The user asked for "a cool and modern professional design". Following the global §1E/§1G flow, three directions
-were rendered live on the real content (`.claude/design/theme-options-v2.html`), each from a different set of
-reference DESIGN.md files in VoltAgent/awesome-design-md:
+Of three "network as identity" directions rendered on the real content (`.claude/design/network-identity/`:
+A. Forward pass, B. Converged, C. Weight matrix), the owner picked **B. Converged**. References (style traits only,
+no identity): Ollama (square geometry, near-monochrome, light display type) and IBM Carbon (1 px rules, figure
+captions, a grid that shows).
 
-| Option | References | Feel | Result |
-|---|---|---|---|
-| **1. Precision** | Linear, Vercel, Raycast | a precise developer tool | **chosen** |
-| 2. Letterhead | Mercury, Claude, Stripe | warm editorial CV, serif display, ink green | not chosen |
-| 3. Mission | SpaceX, x.ai, ClickHouse | launch control, uppercase condensed, signal orange | not chosen |
-
-A full-page demo (`.claude/design/precision-demo.html`) was approved before the build.
-
-- **Borrowed traits (no identity):** Linear's surface ladder with 1 px hairlines and no drop shadows; Vercel's
-  Geist 600 with tight negative tracking and a solid ink/white primary; Raycast's keycaps and command menu.
-- **Palette:** graphite (dark) or near-white (light) with one electric-blue accent, the same blue as Signal.
-- **Kept from Signal (user-requested features):** the looping AG monogram, the training-network background, the
-  portfolio-style travelling border on View resume, the skills strip, the QR code, the three-way colour mode,
-  and Pause.
-- **Changed from the demo, on purpose:** the demo's single-letter shortcuts (R, E) were not built: they fail
-  WCAG 2.1.4 (character key shortcuts need a way to turn them off). Ctrl/Cmd+K and the command menu cover both.
-  Buttons stay in JetBrains Mono (the portfolio's button font) rather than the demo's Geist.
-
-## Previous theme: Signal (2026-10-15 to 2026-10-21)
-
-The user called Aurora Glass "AI sloppy" (purple glow, glass, gradient hairlines, pills, icon tiles) and asked for a
-redesign with modern motion. Three static themes (Mono Terminal, Ink and Paper, Swiss Signal) were rejected for
-"a modern motion styled design"; of three motion previews (Kinetic Type, Signal Field, Paper Motion) the user chose
-a **mix of all three on Signal Field's palette**, then asked for a 3D "neuron linkage" background, a View resume
-button styled like the portfolio's Download Resume button, and ideas from professional sites.
-
-- **Palette:** graphite + one electric-blue signal (it replaced sun yellow on 2026-10-15). Flat surfaces,
-  no gradients, glow, glass or blur.
-- **Background:** a small neural network training, in 3D on a canvas (`components/Field.tsx`): five layers as
-  columns that sway gently; a blue forward pass, a fainter backward pass, then the weights shift. It leans toward
-  the pointer.
-- **Surfaces:** solid sheets (`--surface`) with a 1 px border and a soft shadow; every piece of text sits on a
-  sheet or on the solid page colour, never on the network.
-- **Monogram:** the AG strokes in the accent blue (`--mark`), so the loop stands out against the neutral type; no
-  tile, on the 7 s draw/hold/erase loop.
-- **Type:** Geist for display and body, JetBrains Mono for labels, handles, status and every button (as on the portfolio).
-- **Blue is the only colour:** the AG loop, network signals, the View resume border glint, the link-row hover wipe,
-  the status dot, the featured-card trace and labels (`#7c9cff` on dark, `#3451d1` ink on light for text contrast).
-
-**Inspiration (2026-10-15):** brittanychiang.com (sticky identity column while content scrolls), rauno.me
-(indented statement lines, one bold flat signal colour), leerob.com and emilkowal.ski (restraint: short copy,
-motion mostly on interaction).
+- **One idea:** the page is a paper's first page. The network is not a background any more: it is **Figure 1**, a
+  real 4-7-8-6-3 network that trains in the browser when the page opens, converges in about 4 s and stops. Its
+  caption states the real numbers. Everything around it is quiet.
+- **Removed with Precision** (every perpetual loop): the travelling conic borders, the skills marquee, the command
+  bar's typed text and caret, the status ping dot, the monogram's draw loop, the featured tilt and the magnetic
+  button, the dot grid, sheets, radii and shadows.
+- **Added on the owner's request (2026-12-03, "cycle through roles and add a pause button but blend it with the
+  styling"):** a rotating line of roles under the role sentence, with its own Pause control styled as a quiet
+  `.tool` (the same look as Copy email and Retrain). The preview had dropped Pause; the owner's message wins.
+- **Kept:** the command menu (Ctrl/Cmd+K, its four groups, touch Close, platform keycap), copy email, QR code, the
+  three-way colour mode (now one Theme button in the footer), and every earlier accessibility and performance fix.
 
 ## Reading order
 
-1. Monogram with the availability chip, name (second line muted), role
-2. Command bar (opens the command menu; Ctrl/Cmd+K anywhere)
-3. **View resume** (solid fill inside the portfolio's travelling blue border; opens `/resume/`) + Email (outline)
-4. Tools inside the identity sheet: copy email, QR code, colour mode, pause motion (quiet borderless buttons)
-5. Featured project sheet
-6. Link groups: Work, then Elsewhere (two sheets side by side from 720 px of content width)
-7. Footer (fine print, the Ctrl K hint on fine pointers) and the skills strip
+1. AG monogram (static), name in two lines, role sentence ("B.Tech CSE (AI & ML) at Graphic Era, Dehradun.")
+2. Rotating roles line with its Pause / Resume tool in a column beside the phrase's first line; when the column is
+   under 14rem (only large text on a phone) Pause sits under the phrase instead (every phrase takes the same number of
+   lines; see Motion)
+3. Status line (muted mono)
+4. **View resume** (solid `--cta` fill) and Email (1 px `--border`), then Copy email as a quiet tool
+5. **Figure 1**: head ("Figure 1", "step N of 160"; "160 steps" before scripts run), the network, the loss curve, the caption with its computed
+   result, Retrain
+6. Profile links in two groups (Work, Elsewhere; two columns once the column is 26rem wide, a container query)
+7. Featured project (a label, an h3 title, the summary, the stack only for two or more items, Live demo and Source)
+8. Skills as one sentence ("Abhinesh works with ...")
+9. Footer: fine print and the portfolio link, then Theme, QR code and Commands as quiet tools
 
-The **≥ 1024 px** layout is two columns: a sticky 448 px identity sheet on the left, content on the right, the
-footer and skills strip full width below. Below that, it's a single column. On a 390 × 844 phone, the resume
-button sits in the first viewport.
+**≥ 1024 px:** two columns (1fr / 1.15fr, 72 px gap). The identity sits top left, Figure 1 spans the first two rows
+on the right, the links and project sit under the identity, the footer runs full width. Below 1024 px it is one
+column in DOM order; on a 390 × 844 phone View resume, Email and Copy email sit in the first viewport. The page is a
+flex column that grows into spare height, so the footer ends at the bottom of a tall screen (F16).
+
+**Deviation from the preview (F4):** the preview put Figure 1 second on phones, so GitHub is no longer in a phone's
+first viewport (it was under Precision). The resume and email actions are, and links still come before the project.
 
 ## Tokens
 
-| Token | Dark | Light | Role |
+Each token is written once in `globals.css` with both values, `var(--light-off, LIGHT) var(--dark-off, DARK)`;
+dark mode flips the two switches and `color-scheme` (OS preference unless the saved theme is Light, or a saved
+Dark). `light-dark()` is not used: it can't hold `--ink`'s bare RGB triple, which the canvas reads.
+
+| Token | Light | Dark | Role |
 |---|---|---|---|
-| `--bg` | `#08090a` | `#fafafa` | page, under a static 16 px dot grid (`--grid`) |
-| `--surface` | `#101113` | `#ffffff` | sheets, button fills |
-| `--raised` | `#16171a` | `#f1f1f2` | chips, hover and selected fills |
-| `--hair` | `#23252a` | `#e6e6e8` | decorative sheet edges and row dividers |
-| `--border` | `#6e727b` | `#8e9196` | control boundaries (3:1 on bg and surface) |
-| `--text` | `#f7f8f8` | `#171717` | body |
-| `--muted` | `#8a8f98` | `#5f6368` | secondary text, second name line |
-| `--accent` | `#7c9cff` | `#2f54eb` | signal, text-safe: labels, row bar, featured edge |
-| `--cta` / `--on-cta` | `#f7f8f8` / `#08090a` | `#171717` / `#ffffff` | View resume fill, skip link, viewer primary |
-| `--wipe` / `--on-wipe` | `#7c9cff` / `#08090a` | same | text selection, the glint on View resume's border |
-| `--focus` / `--status` / `--mark` | `#7c9cff` | `#2f54eb` | focus ring, availability dot, AG monogram |
-| `--dot` | `247 248 248` | `23 23 23` | RGB of the network's nodes and links |
+| `--bg` | `#fcfcfd` | `#0c0d0f` | the page, dialogs, the toast |
+| `--tint` | `#f0f1f3` | `#191b1f` | hover and selected fills (command menu, viewer buttons) |
+| `--rule` | `#e2e4e8` | `#25282e` | decorative 1 px rules: section dividers, figure frame, link rows |
+| `--border` | `#8d929b` | `#6c727d` | control boundaries (3:1): Email, dialogs, toast, tool underlines |
+| `--text` | `#161616` | `#f2f3f5` | body, name, link names |
+| `--muted` | `#5a5f69` | `#9399a4` | status, labels, handles, captions, tools |
+| `--accent` / `--focus` / `--mark` | `#2f54eb` | `#86a2ff` | links' hover, Live demo and Source, focus ring, monogram, figure's positive weights and loss line |
+| `--cta` / `--on-cta` | `#161616` / `#fcfcfd` | `#f2f3f5` / `#0c0d0f` | View resume, skip link, viewer Download |
+| `--on-accent` | `#fcfcfd` | `#0c0d0f` | selected text |
+| `--ink` | `22 22 22` | `242 243 245` | RGB of the figure's node rings and negative weights |
 
-Contrast (script, then the e2e suite on the built site): dark text/bg 18.73, muted/surface 5.81, accent/surface
-7.25, CTA 18.73; light text/bg 17.18, muted/surface 6.05, accent/surface 5.85, CTA 17.93. The suite checks text,
-muted, on-cta/cta, on-wipe/wipe, border/surface, border/bg, focus, accent, status, mark and muted/raised.
+**Contrast** (computed from `globals.css` by `.claude/verify/converged/contrast.mjs`, which exits 1 on a failure;
+the e2e suite re-checks the same pairs on the built site in both schemes):
 
-## Resume viewer (`/resume/`)
+| Pair | Needs | Light | Dark | Used for |
+|---|---|---|---|---|
+| `--text` on `--bg` | 4.5:1 | 17.65 | 17.51 | body, name, link names, figure rule |
+| `--muted` on `--bg` | 4.5:1 | 6.25 | 6.79 | status, labels, handles, captions, tools (Copy email, Pause, Retrain, footer), loss labels |
+| `--accent` on `--bg` | 4.5:1 | 5.71 | 7.99 | Live demo / Source links, hovered link rows |
+| `--on-cta` on `--cta` | 4.5:1 | 17.65 | 17.51 | View resume, skip link, viewer Download |
+| `--on-accent` on `--accent` | 4.5:1 | 5.71 | 7.99 | selected text |
+| `--text` on `--tint` | 4.5:1 | 16.01 | 15.53 | selected command, hovered viewer buttons |
+| `--muted` on `--tint` | 4.5:1 | 5.67 | 6.02 | selected command's detail |
+| `--border` on `--bg` | 3:1 | 3.05 | 4.02 | Email and viewer button boundaries, toast and dialog edges, tool underlines |
+| `--accent` on `--tint` | 3:1 | 5.18 | 7.08 | selected command outline |
+| `--cta` on `--bg` | 3:1 | 17.65 | 17.51 | View resume's edge |
+| `--focus` on `--bg` | 3:1 | 5.71 | 7.99 | focus ring |
+| `--focus` on `--tint` | 3:1 | 5.18 | 7.08 | focus ring on a hovered control |
+| `--mark` on `--bg` | 3:1 | 5.71 | 7.99 | AG monogram (named graphic) |
+| `--accent` on `--bg` | 3:1 | 5.71 | 7.99 | positive weights, loss line, node fills (figure, graphic) |
+| `--ink` on `--bg` | 3:1 | 17.65 | 17.51 | node rings, strongest negative weights (figure, graphic) |
 
-- PDF.js 6.4 renders the live `https://abhinesh.codes/resume.pdf` (CORS `*`) into canvases inside a custom viewer.
-  It's lazy-loaded on that route only: the library is ~135 KB gzip and the worker ~376 KB gzip.
-- **Chrome (Precision, 2026-10-21):** a floating hairline toolbar sheet over the dot grid: a ghost "Links" back
-  button, the title "Resume" in Geist 600 with the file name in muted mono, a sentence-case readout ("Page 1 of 2"),
-  a segmented zoom control, and a solid Download button (the `--cta` fill). The page is a white sheet with a
-  hairline ring. The earlier "telemetry" chrome (`[ RESUME.PDF ]` title with a scramble effect, `PG 01 / 02`,
-  `[ ERR ]`) was removed with it; `ScrambleText.tsx` is deleted (it's in git history).
-- **States:** loading (one skeleton page, readout "Loading"), error (a card like the featured one: a `//` kicker, a
-  heading, Open the PDF and Try again; readout "Not loaded"), ready.
-- **Controls:** zoom out/in/fit, a Download button that saves a real file (blob from the loaded bytes), back to
-  links, and Open the original PDF. The `-` `+` `0` keys work only while the document region or the zoom group
-  has focus (WCAG 2.1.4: window-wide single-character shortcuts can't be turned off); a hint under the pages says
-  "Click the page, then - + 0" on fine pointers. A test proves the keys do nothing elsewhere (and failed against
-  the old window-wide listener).
-- **Accessibility:** canvases are `aria-hidden`; each page's extracted text sits beside it for screen readers. The page
-  counter and zoom level use `output` with `aria-live`. Phone toolbar buttons are icon-only, with `aria-label`s that
-  contain the visible word.
+The selected command was first outlined in `--border`, which is 2.77:1 on light `--tint`; it uses the accent instead.
+
+**Browser UI colour:** two `theme-color` metas (`#fcfcfd`, `#0c0d0f`) whose `media` switches with a manual theme
+(`lib/prefs.ts`, `syncThemeColor`); their `content` never changes, so hydration never duplicates them.
+`components/ThemeColorSync.tsx` re-applies the theme after a client-side navigation.
+
+**Saved preferences:** `theme` is `light`, `dark` or absent (system); anything else reads as system. `motion` is
+`paused` or absent, and pauses only the roles line (under Precision it paused every loop; the roles are now the only
+loop). Decided 2026-12-03 (review): Figure 1 runs whatever `motion` says. It is not a loop: it trains once for about
+4 s and stops, under the 5 s that WCAG 2.2.2 asks a pause for, and reduced motion still skips its animation.
 
 ## Type, space, shape
 
-- Scale (tokens `--fs-xs` to `--fs-display`): 12 / 14 / 16 / 18 / 22 / clamp(44-72) px. Mono text (handles,
-  stack, kicker, status, buttons' labels) is 12-14. Display weight 800 with tight tracking. A test fails if the
-  page renders more than six sizes or one outside the scale.
-- Space: 4 / 8 / 12 / 16 / 20 / 24 / 32 / 48 / 64 px.
-- Shape rule: sheets 12 px radius, the command bar 10 px, buttons 8 px, chips and keycaps 6/4 px. No pills, no
-  drop shadows on sheets (hairlines and the surface ladder carry depth).
-- Display weight is 600 (Precision), not 800.
+- **Families:** Geist for display and body, JetBrains Mono for labels, handles, status, buttons and tools (the
+  portfolio's two fonts).
+- **Fallback fonts (2026-12-04, review round 3 D):** until the web fonts arrive, or if they never do, the page is
+  drawn in local fonts sized to wrap like them, so the swap moves nothing (it moved the actions row 52 px and the
+  caption 21 px on 375/390 px phones, Chromium CLS 0.148). `globals.css` declares metric-matched `@font-face`
+  faces (`size-adjust` plus ascent/descent/line-gap overrides): JetBrains Mono via Consolas, Menlo/DejaVu Sans Mono
+  and Courier New (every mono glyph is 0.6 em, so the labels wrap exactly like it); Geist via Segoe UI (103%), Arial
+  and its metric twins (102.4%) and Roboto (102.62%), each picked by sweeping 320-440 and 600-1920 px for the fewest
+  rewrapped boxes. Geist is proportional, so a paragraph below the fold can still gain or lose a line at some widths
+  (the test records those, never above the fold). Firefox only loads a fallback face after the web font before it
+  fails or arrives, so it drew plain system fonts meanwhile; an inline script in `<head>` (`fallbackFontsScript` in
+  `app/layout.tsx`, after the stylesheet, hashed into the CSP) loads the fallback faces before first paint. e2e:
+  fonts delayed 1.2 s and blocked, at 320, 360, 375, 390, 414, 1024 and 1440 px, three engines, every box sampled
+  each frame, Chromium layout-shift score under 0.001. Not testable here: macOS/iOS (Arial, Menlo) and Android
+  (Roboto) fallbacks use published metrics, not measurements.
+- **Without JavaScript (2026-12-04, leftover 1):** the script can't run, so Firefox drew system fonts until the web
+  fonts arrived, and the late swap moved the page: the caption 21 px at 320 px, the skills sentence 19 px at 1440 px
+  (and 52 px at 360 px, which was Copy email's kept box wrapping; that box is gone without JavaScript, see Tools).
+  `globals.css` adds two hidden one-letter runs, `body::before` (the Geist fallbacks) and `body::after` (the mono
+  ones), which make every engine load the fallback faces from the first layout with no script (CSS Fonts 4 §4.8.1 lets
+  fonts load only "when used"; MDN `font-display`). e2e: no JavaScript, web fonts 2.5 s late, 320/360/390/1440 px,
+  three engines, no on-screen box moves at the swap; with the runs removed it fails in Firefox at 320 and 1440 px.
+  **Known limit, measured** (`.claude/verify/fixes/leftovers/nojs-fonts-probe*.log`, Firefox, Windows, 3 runs): Firefox
+  loads the faces in that first layout but applies them 25-110 ms after its first paint, so at 320 px (caption,
+  21 px) and 1440 px (skills, 19 px) that one reflow still happens, now just after first paint instead of whenever the
+  web fonts arrive; at 360 and 390 px nothing moves. No no-script way to load them before that layout was found:
+  the faces are local(), so preload doesn't apply, and listing a fallback before Geist would stop Geist being used.
+  The script stays for JavaScript visitors: the CSS runs alone left Firefox's first frames in system fonts there too.
+- **Role sentence (C/D):** it is 23.9rem on one line in Geist, 24rem in the Segoe fallback and about 25.1rem in the
+  Arial one, so a column between those widths wrapped it differently per font (WebKit at 414 px moved the page
+  27 px at the swap). Under a 25.5rem column (container query, rem) it always takes two lines (a 22rem measure);
+  wider, one. Visible change, in all three engines: phones narrower than about 440 px (428/430 px included) and
+  desktops from 1024 to about 1090 px now show it on two lines.
+- **"Graphic Era" never splits (2026-12-04, leftover 3):** `text-wrap: pretty` broke the sentence as "at Graphic /
+  Era, Dehradun." in Chromium and WebKit at 390-414 and 1024 px, WebKit at 360 px with 175% text, and every engine at
+  320 px with 200% text. `app/page.tsx` joins the university's name (`profile.university`) with no-break spaces built
+  from the code point, so the two lines now read "B.Tech CSE (AI & ML) at / Graphic Era, Dehradun.". e2e: 320-1440 px
+  at 100-200% text, three engines.
+- **Large text (E):** the name is `min(var(--fs-display), 100cqi / 4.2)` (its longest word is 3.88-3.92 em), so with
+  200% text on a 320 px phone it shrinks to its column instead of scrolling sideways or breaking inside "Abhinesh";
+  at default text sizes the display size always wins. The figure's step counter is `min(15ch, 100%)` and wraps under
+  the label when it must. e2e: 200% text at 320-404 px and 1024 px, no sideways scroll, each word on one line.
+- **Scale:** 12 / 14 / 16 / 18 / 22 px and a display of clamp(48-80) px (`--fs-xs` to `--fs-display`, in rem so the
+  browser's font size scales them). A test fails on any other rendered size. Display weight 300, tracking -0.04em
+  (the comp's -0.045em is past the craft floor for 48 px); headings 500; body 400.
+- **Space:** mostly multiples of 4 (4 / 8 / 12 / 16 / 20 / 24 / 28 / 32 / 40 / 56 / 64 / 72 px; 40 between page
+  rows); 2 px steps appear inside small controls (the 22 px button padding) and the resume viewer keeps its own.
+- **Shape:** square everywhere (no `border-radius` in main; a test checks), no shadows; depth is 1 px `--rule`
+  lines and the `--tint` step. The viewer's white PDF page uses a `0 0 0 1px var(--rule)` ring, not a shadow.
+
+## Figure 1 (`components/Field.tsx`, `lib/converge.ts`)
+
+- **The model:** an MLP 4-7-8-6-3 with tanh hidden layers, softmax and cross-entropy, full-batch gradient descent
+  with momentum (LR 0.02, momentum 0.9) on 24 seeded samples of three classes, 160 steps. A Park-Miller RNG makes it
+  deterministic: seed 11 first (loss 1.27 to 0.028, 24 of 24 correct), then `11 + 97n` for the nth Retrain.
+- **The caption is computed:** the first run's sentence is rendered at build time with the same code, so it is in
+  the static HTML and the client's own run replaces it with identical text. Retrain announces the new result
+  (`aria-live` polite after the first Retrain; off before, so the page load is quiet). During a Retrain the
+  previous sentence stays, with `aria-busy="true"`, until the new one replaces it in the same render as "done"
+  (2026-12-03: emptying it moved the links 21-42 px on phones ~4 s after the click). Every run's sentence has the
+  same length (unit test) and the result uses tabular figures, so the swap never rewraps; the live step counter and
+  loss labels show the run in progress.
+- **Drawing:** the network on a canvas (`aria-hidden`; the figure is named by its caption), nodes as `--ink` rings
+  filled by activation in `--accent`, weights as lines whose width and opacity follow |w| (positive `--accent`,
+  negative `--ink`), batched into 12 `Path2D` buckets (6 strengths per sign) instead of ~150 strokes. A second
+  canvas draws the loss curve with muted labels.
+- **Timing:** about 4 s (`TRAIN_MS`): each animation frame trains to where the clock says the run should be (about
+  0.7 steps a frame at 60 Hz), but at most 4 steps (`FRAME_STEPS`, `frameTarget` in `lib/converge.ts`), so a late
+  frame (a busy main thread, a background tab) catches up over the next frames instead of training the rest of the
+  run in one long task. Then `requestAnimationFrame` stops for good (`data-state` training then done; a test checks
+  no frames run after). A theme change or resize redraws the last state without a new run.
+- **State:** `data-state` and `data-run` are React state, committed in the same render as the caption, so "done"
+  never shows before the final numbers (a test reads the caption at the moment "done" lands).
+- **Head:** the step counter's box is 15ch wide (`min(15ch, 100%)`, so very large text wraps it under the label
+  instead of scrolling the page) and right-aligned (tabular figures), so it never moves as the digits grow. Before scripts run it reads "160 steps", never a finished run that hasn't happened.
+- **Reduced motion:** the network trains in 20-step `setTimeout` chunks and only the end state is drawn; switching
+  reduced motion on mid-run finishes quietly.
 
 ## Motion
 
-Every entrance only MOVES (no opacity, no masks): on a cold browser start the animation clock stalled for 1-3 s,
-and fading or clipped entrances left the page blank or faint. Fill mode is `backwards`, so a finished entrance
-releases `transform` for the tilt and magnet. A test fails if any entrance keyframe animates opacity.
+Animation brief: entrances ease out, exits ease in, interface feedback springs with a slight overshoot, nothing
+linear (`--ease-out`, `--ease-in`, `--ease-spring`; the resume skeleton's shimmer, the one loading loop, uses
+`--ease-in-out`).
 
-- **Kinetic name:** each letter rises 0.32 em with a 4 deg turn, 28 ms apart; the surname line is indented and muted.
-- **Sheets:** the identity and featured sheets settle with a spring (`cubic-bezier(.34,1.4,.5,1)`, 24 px, -1 deg);
-  link rows rise 16 px in a 55 ms stagger.
-- **Training background:** layers of 4-7-8-6-3 nodes (3-5-6-4-2 on phones), fully connected (about 120 links).
-  Every 6.2 s: forward pass left to right (blue pulses sized by weight, nodes lit by activation) over 3.1 s, a beat,
-  a fainter backward pass right to left, then each weight shifts by up to 12%. The camera sways +/- 0.55 rad
-  instead of spinning so the columns stay readable. Links are batched into six opacity buckets (one stroke each):
-  120 separate strokes halved the frame rate. Starts only once the animation clock runs; the still frame (reduced
-  motion, Pause, hidden tab) shows the forward pass mid-way. `data-field` records still/running.
-- **Featured sheet:** tilts toward the pointer (up to 5 deg) with its title, stack and links shifting 2-5 px; a short
-  blue run travels round its 1 px edge every 6 s (a rotating conic layer behind a 1 px-inset fill).
-- **View resume:** a solid fill inside the portfolio's travelling border (a blue segment round the 1 px edge every
-  4 s, compositor-only), a 2 px lift on hover, and a magnetic lean (up to 8 / 6 px) toward a nearby pointer.
-- **Command bar:** types a few commands ("open resume", "email abhinesh"...) every 70 ms with a blinking caret;
-  decorative (aria-hidden), written to the DOM directly, and frozen while paused, hidden or under reduced motion.
-  Its children ignore the pointer so a redraw can't drop a click.
-- **Command menu (Ctrl/Cmd+K):** native `<dialog>` + APG combobox/listbox: 16 commands (resume, email, copy
-  email, the project, six profiles, QR code, three colour modes, pause). Copy email and the QR code run through
-  FooterTools (a `tools:run` event), so feedback stays in one place.
-- **Link rows:** a 2 px accent bar grows on hover or keyboard focus; the name slides 4 px and the arrow nudges.
-- **Monogram loop (7 s):** both letters draw together over 1.6 s at one pen speed (dash lengths 140 and 160), hold
-  about 3.8 s, erase over 1 s, a 0.4 s beat, redraw. Fully drawn in the HTML; the loop class is added only once the
-  clock runs. `data-draw` records the decision for tests.
-- **Skills strip:** a 32 s marquee; screen readers get the list once.
-- **Pause control** (WCAG 2.2.2) stops the network, the strip, the border glint, the trace, the monogram loop, the
-  tilt and the magnet; the choice is saved. `prefers-reduced-motion` stops everything.
-- **Measured** (Chromium, 4x CPU throttle, pointer moving, lab): about 53 fps with everything running, 60 paused
-  (Aurora Glass measured about 45 the same way). With the training background: 41-47 fps.
+- **Name entrance:** each line rises 12 px (0.8 s, ease-out, 60 ms apart). It only moves, never fades, so content
+  never waits on a stalled animation clock; if the clock hasn't advanced two frames in, `data-entrance="settled"`
+  drops it (F15).
+- **Roles line (`components/RoleCycle.tsx`):** the owner's four phrases (the portfolio's tagline and its rotating
+  roles) hold 3.2 s each. The leaving phrase fades and rises 0.35em (about 6 px) in 0.18 s (ease-in), the next one
+  rises in from 0.35em below over 0.42 s (ease-out) after a 0.12 s beat. All phrases share one grid cell, so the line's box never changes (CLS 0).
+  Screen readers get every phrase once in a visually hidden span; the moving copy is `aria-hidden`. It skips turns
+  while the tab is hidden.
+- **Pause (WCAG 2.2.2):** the line moves for more than 5 s, so it has its own control attached to it: a `.tool`
+  (muted mono, 1 px `--border` underline, 32 px tall to sit on the text's line; on touch screens an invisible layer
+  grows its hit area to 44 px tall without changing its look) whose label names the action, "Pause" or "Resume",
+  plus a visually hidden " rotating roles". No `aria-pressed`. Placement (2026-12-03, replacing a 21rem container
+  query whose 0.3rem of slack failed with WebKit's fallback font at 368 px): Pause has its own column beside the
+  phrase's first line (`minmax(0, max-content) auto`), 6ch wide so Pause and Resume take the same room. An 8 px
+  negative margin top and bottom keeps its 32 px box on the baseline but out of the row's height (2026-12-04: it
+  reached a pixel above the first line, so the box was 54 or 55 px depending on the font and Firefox moved the page
+  1 px at the swap); the box is always a whole number of lines. When the phrases would wrap to different numbers of
+  lines, `RoleCycle` measures the real layout and
+  narrows `.slots` to the widest measure at which every phrase takes the same number (`data-fit="even"`), so none
+  leaves an empty line; the longest keeps its line count, so the box never changes height. With the web fonts that
+  gives two lines and Pause beside them from 320 to about 430 px (1440 px: one line), and the same with the fonts
+  blocked (e2e: 320, 360, 368, 375, 390 and 414 px, web and blocked fonts, three engines). If the line counts
+  already match, nothing is narrowed (at 1440 px with default text nothing is; at 150% text the column narrows 478.6 to 405.2 px), and it re-measures on resize and on every font
+  load, so a late font never leaves a stale measure.
+  **Large text (2026-12-04, review round 3 A and B):** with 175-200% text on 320-382 px phones "Orchestrating" ran
+  38-64 px under Pause, and at 150-200% the phrases could not share one line count beside Pause, so a short phrase
+  sat over an empty line. Under a 14rem column (`@container roles`, in rem so it follows the text size: e.g. 130% at
+  320 px, 175% below about 424 px, 200% below about 480 px) Pause moves under the phrase, flush left, and the phrase gets the full width.
+  Decision (B), least bad of three: (1) letting the box follow the current phrase's height moves the status, the
+  actions and everything under them every 3.2 s (layout shift, rejected); (2) a fixed box with the phrase at the top
+  leaves the empty line between the phrase and Pause (the reported problem); (3) chosen: the full width lets
+  `evenLines` give every phrase the same line count (measured: always possible from 100% to 200% text at 320-416 px,
+  three engines, web and blocked fonts), and if a phrase set ever can't share one (`data-fit="uneven"`), every
+  phrase sits on the box's last line, directly over Pause, so the spare line reads as space above the phrase, never
+  a hole under it. e2e sweeps 100/130/150/175/200% text at 320-416 px in 8 px steps, web and blocked fonts, three
+  engines: no phrase under Pause, no empty line under a phrase, the same line count beside Pause, Pause at most 8 px
+  under the phrase (a mutant without the container query fails it: "phrase 1 runs 38 px under Pause" at 200%/320).
+  Before hydration and without JavaScript, Pause is `visibility: hidden` (out of the accessibility tree, its box
+  kept) and the first phrase stands still (`data-state="still"`); `.roles[data-ready]` shows it with a 0.3 s
+  ease-out fade, without moving anything.
+  The choice is saved (`motion=paused`) and read before paint, so a paused line never moves on the next visit. The
+  command menu's "Pause or resume the roles" does the same.
+- **Buttons:** `.btn` presses to 0.97 (ease-in, 80 ms) and springs back (0.28 s, `--ease-spring`); tools and link
+  rows change colour over 0.2 s.
+- **Reduced motion:** no entrance, no transitions, the roles hold still and their Pause control and the command
+  menu's "Pause or resume the roles" are hidden (there is nothing to pause); Figure 1 shows its trained end state.
+- **No perpetual animation:** after about 4 s the only thing that moves is the roles line, and only until paused. A
+  test fails on any infinite CSS animation or on the removed keyframes.
+
+## Command menu, tools, toast
+
+- **Command menu (Ctrl/Cmd+K or the footer's Commands):** native `<dialog>` + APG combobox and grouped listbox: 16
+  commands (Open: resume and project; Profiles: six; Actions: email, copy email, QR code; Display: three themes and
+  "Pause or resume the roles", left out under reduced motion, so 15 there). The selected option is the `--tint` fill with a 1 px accent outline. Touch screens
+  get a Close button in place of the Esc keycap; the keycap shows Command on Apple devices, Ctrl elsewhere.
+- **Tools:** Copy email (identity), Retrain (figure), Pause (roles), Theme, QR code and Commands (footer) all share
+  `.tool`: muted mono text with a 1 px underline that darkens on hover. They are secondary on purpose; View resume
+  and Email stay the only buttons. They only work with JavaScript, so until React hydrates
+  (`components/HydrationMark.tsx` sets `<html data-hydrated>`; Pause waits for `.roles[data-ready]`) they are
+  `visibility: hidden`: out of the accessibility tree and invisible without JavaScript, with their boxes kept, so they
+  appear without moving anything (review round 3 F; e2e at 320/390/1440 px without JavaScript and across hydration).
+  With JavaScript off for good, `@media (scripting: none)` removes them (`display: none`; 2026-12-04, leftover 2): a
+  kept box there was only empty space, 52 px under Email at 320 px where Copy email wraps to its own line. That media
+  feature never matches a page that is still loading its scripts, so hydration still moves nothing; browsers without
+  it keep the boxes. Measured: no-JS `.ctas` at 320 px 100 px tall before, 48 px (the buttons alone) after; the
+  hydrated layout is unchanged. Without JavaScript Pause takes no room either, so the first phrase uses the full width.
+- **Toast:** a fixed live region at the bottom of the viewport, so copy feedback never moves the page.
+
+## Resume viewer (`/resume/`)
+
+Untouched by Converged except the shared tokens: `--hair` became `--rule`, `--surface` became `--bg`, `--raised`
+became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
+
+- PDF.js 6.4 renders the live `https://abhinesh.codes/resume.pdf` (CORS `*`) into canvases inside a custom viewer,
+  lazy-loaded on that route only (library ~135 KB gzip, worker ~376 KB gzip).
+- **Chrome:** a toolbar with a "Links" back button, the title "Resume" with the file name in muted mono, a
+  sentence-case readout ("Page 1 of 2"), a zoom group, and a solid Download button (`--cta`).
+- **States:** loading (one skeleton page, readout "Loading"), error (heading, Open the PDF and Try again; readout
+  "Not loaded"), ready.
+- **Controls:** zoom out/in/fit, a Download that saves a real file (blob from the loaded bytes), back to links, Open
+  the original PDF. The `-` `+` `0` keys work only while the document region or the zoom group has focus (WCAG 2.1.4).
+- **Page layers:** each page holds the canvas (`aria-hidden`), pdf.js's text layer (selectable) and a reading layer
+  with the page text in reading order and every PDF link as a real `<a>`. Links allow only `https:`, `http:` and
+  `mailto:` (`lib/pdf-links.ts`) and open with `rel="noopener noreferrer"`.
+- **Accessibility:** the counter and zoom level use `output` with `aria-live`; zoom buttons at a limit use
+  `aria-disabled`; on phones the back button is icon-only (named) and a hand-off to the phone's PDF viewer leads.
 
 ## Decisions log
 
-- 2026-10-12: Theme Terminal + Orbit mix; URL `links.abhinesh.codes`.
-- 2026-10-12: Redesign to Aurora Glass, matched to the portfolio palette and mono. Inter dropped (taste skill). Phosphor icons replace text glyph tiles.
-  The Motion library was not added (JS budget); the backgrounds use CSS only.
-- 2026-10-12: Palette changed to midnight black + electric violet + sun yellow (user). Styling kept. Resume viewer added
-  (PDF.js, `/resume/`). Aceternity UI not installed (needs Tailwind + Motion; this site is plain CSS within a JS budget).
-- 2026-10-12: Aceternity effects ported without their dependencies (their licence allows end products and modification,
-  but not redistributing their source, so these are reimplementations, not copies):
-  - **Moving Border:** on the resume button only. CSS `@property --orbit` drives a conic gradient on a 2 px ring
-    (lilac in dark mode, sun yellow in light mode). It pauses with the Pause button and is off under reduced motion.
-  - **Encrypted Text:** `components/ScrambleText.tsx` (no dependencies) decodes the viewer title on load. Screen
-    readers get the real text at once. It was removed from the availability status when the status moved to the
-    body font (proportional glyphs made the chip change width as it decoded).
-- 2026-10-12: Availability status restyled as a **gradient chip**: a glass pill with the cards' violet-to-yellow
-  hairline, the body font at 500, and a yellow dot with a halo and ping. The user chose it from three previews
-  (live line, gradient chip, split badge) after rejecting the yellow-tinted pill and the neutral mono pill.
-  - Brand board built per the brandkit skill as HTML and rendered to PNG (no image generator in this environment):
-    `.claude/design/brandkit.html`/`.png`.
-- 2026-10-14: Audit with the gpt-taste, high-end-visual-design, 3d-web-experience and aceternity skills. Rating:
-  needs polish, not a redesign. The user picked all four quick wins: the cold-start fade fix, a quieter toolbar
-  pinned level with the last link, a six-step type scale, and the pointer tilt. Not applied (they suit long
-  landing pages, not a one-screen link hub): AIDA sections, bento grids, GSAP scroll effects, stock imagery,
-  a floating nav, eyebrow tags, very large section padding, and a font change (the font matches the portfolio).
-  Offered but not chosen: a screenshot thumbnail on the featured card.
-- 2026-10-15: Redesign to **Signal** (see Theme). Removed: aurora and grain, glass panels and gradient hairlines,
-  cursor spotlight glow, the violet bevel button, the gradient status chip, link icon tiles, the monogram's tile,
-  gradient and sheen. Font changed from Plus Jakarta Sans to Geist. Favicon and OG image redrawn to match.
-  "Neuron linkage" was read as a neural network of linked nodes (it echoes the portfolio's constellation).
-- 2026-10-15: The user found the yellow and a cyan-only monogram unattractive. Of four single-accent previews on
-  the real site (cyan, electric blue, emerald, monochrome) they picked **electric blue** for everything, including
-  the AG loop, favicon and OG image.
-- 2026-10-15: Background changed from the neuron network to an ML "doodle": of three previews (training a
-  network, gradient descent on a loss landscape, k-means clusters) the user chose **training a network**.
-- 2026-10-21: Redesign to **Precision** (see Theme). Removed: the blue wipe on link rows (now an accent bar), the
-  hover-only SVG trace (now the conic edge), sheet drop shadows, the indented second name line. Added: the
-  command bar and menu, the dot grid, link groups as sheets. The network is fainter and sits behind the content
-  column on desktop.
+- 2026-10-12: Theme Terminal + Orbit mix; URL `links.abhinesh.codes`. Then Aurora Glass (portfolio palette and mono),
+  the resume viewer (PDF.js), and Aceternity-style effects reimplemented without their dependencies.
+- 2026-10-14: Audit; quick wins only (cold-start fix, six-step type scale, quieter toolbar, pointer tilt).
+- 2026-10-15: Redesign to **Signal** (graphite + electric blue, Geist, the training-network background); the owner
+  chose electric blue for everything and "training a network" as the background.
+- 2026-10-21: Redesign to **Precision** (Linear / Vercel / Raycast traits): sheets, command bar and menu, dot grid.
+- 2026-12-03: Impeccable audit and critique fixes (resume viewer layers, command menu groups, rem type, one palette
+  source, theme-color sync, entrances that never hold content back, footer anchored on tall screens, idle canvas).
+- 2026-12-03: Redesign to **Converged** (owner's pick of three "network as identity" previews, see Theme), plus the
+  owner's roles line with a blended Pause. Removed: every perpetual loop, sheets, radii, shadows, the dot grid,
+  `components/PointerFx.tsx`, the command bar's typing, the skills marquee (now a sentence). Moved: theme and QR to
+  the footer. Brand assets moved to the Converged dark tokens: `app/icon.svg` and `scripts/gen-images.mjs`
+  (`#0c0d0f` / `#f2f3f5` / `#86a2ff`, Geist 300). The PNG outputs (`apple-icon.png`, `favicon.ico`,
+  `opengraph-image.png`) were not regenerated: `npm run images` loads Google Fonts over the network.
+- 2026-12-04: Review round 3 fixes: Pause moves under the phrase in a column under 14rem (A), the narrow-column
+  line-count decision (B, see Motion), metric-matched fallback fonts plus Firefox's early load (C, D), the role
+  sentence's two-line rule under 25.5rem, Pause out of the roles row's height, the name sized to its column and the
+  counter allowed to wrap at 200% text (E), the JavaScript-only tools hidden until hydration (F).
+- 2026-12-04: Leftovers: fallback faces loaded without JavaScript (hidden `body::before/::after` runs; Firefox's
+  25-110 ms post-paint reflow is a recorded limit), the scripted tools take no space under `scripting: none`, and
+  "Graphic Era" kept on one line.

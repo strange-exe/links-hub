@@ -1,205 +1,262 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { N, SIZES, STEPS, createRun, frameTarget, seedFor, summarize, type Run } from "@/lib/converge";
 
-type Node = { x: number; y: number; z: number };
-type Edge = { l: number; i: number; j: number; w: number };
+const CHUNK = 20; // steps per task when there is nothing to animate (reduced motion): a few ms each
+const BUCKETS = 6; // weight-strength buckets per sign: 12 strokes per frame instead of 150
 
 /**
- * Decorative 3D background: a small neural network training. Five layers stand as columns from input to output and
- * sway gently in 3D. Each training step (about 6 s) a forward pass sweeps left to right in the accent colour,
- * lighting nodes by their activation; a fainter backward pass returns right to left; then the connection
- * strengths shift a little, as weights do after an update. A fine pointer leans the camera.
- *
- * Costs and guards:
- * - Canvas 2D (no three.js): about 30 nodes and 120 connections; DPR capped at 2.
- * - Runs only while the page is visible, motion isn't paused (data-motion="paused", the Pause control) and the
- *   animation clock is running; otherwise one still frame. Reduced motion: one still frame only.
- * - Colours come from the --dot and --mark tokens, re-read when the theme changes.
- * - data-field on the canvas records the state for tests: still | running.
+ * Entrances (globals.css "motion") must never hold content back: if the animation clock hasn't advanced after two
+ * frames (a cold start was measured stuck for 1-3 s), they are switched off with data-entrance="settled" so
+ * everything sits at rest at once. data-entrance="play" when the clock runs.
  */
-export default function Field() {
-  const ref = useRef<HTMLCanvasElement>(null);
+function useEntranceClock() {
+  useEffect(() => {
+    const root = document.documentElement;
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        const t = document.timeline?.currentTime;
+        root.dataset.entrance = typeof t === "number" && t > 0 ? "play" : "settled";
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+}
+
+/**
+ * Figure 1: a real network (lib/converge.ts) trains when the page opens and draws its real weights and loss curve.
+ * - About 4 s (TRAIN_MS): each animation frame trains to where the clock says the run should be (under one step per
+ *   frame at 60 Hz), but never more than FRAME_STEPS (lib/converge.ts `frameTarget`), so a late frame catches up over
+ *   the next frames instead of training the rest of the run in one long task. Then every frame loop stops: nothing
+ *   redraws until a resize, a theme change or Retrain.
+ * - It runs whatever the saved "motion" pref says: that pref is the roles' Pause (WCAG 2.2.2 covers motion that
+ *   lasts more than 5 s; this is one ~4 s run that stops, not a loop).
+ * - Reduced motion: no animation. The run trains in short tasks off the frame loop and only the end state is
+ *   drawn; reduced motion switched on mid-run finishes the same way.
+ * - The canvases are decorative (aria-hidden). The caption is the text equivalent: what the network is, and the
+ *   numbers of the run, computed (the first run's on the server at build time, from the same code). A Retrain keeps
+ *   the previous numbers (aria-busy) until the new ones replace them, so the caption never changes height.
+ * - Colours come from the --ink, --accent, --muted and --bg tokens, re-read on a theme change.
+ * - data-state on the figure records the run for tests: training | done; data-run counts runs (0 on load). Both are
+ *   React state, committed in the same render as the caption, so "done" never shows before the final numbers.
+ * - Before any script runs, the head says only how long the run is ("160 steps"), never a finished run.
+ */
+export default function Field({ initialResult }: { initialResult: string }) {
+  const fig = useRef<HTMLElement>(null);
+  const net = useRef<HTMLCanvasElement>(null);
+  const loss = useRef<HTMLCanvasElement>(null);
+  const stepLabel = useRef<HTMLSpanElement>(null);
+  const retrain = useRef<() => void>(() => {});
+  const [result, setResult] = useState(initialResult);
+  const [phase, setPhase] = useState<{ state?: "training" | "done"; run?: number }>({});
+  // The result is announced only after a Retrain the visitor asked for, never on page load.
+  const [announce, setAnnounce] = useState(false);
+  useEntranceClock();
 
   useEffect(() => {
-    const cv = ref.current;
-    const ctx = cv?.getContext("2d");
-    if (!cv || !ctx) return;
+    const figure = fig.current, cv = net.current, lc = loss.current, label = stepLabel.current;
+    const ctx = cv?.getContext("2d"), lx = lc?.getContext("2d");
+    if (!figure || !cv || !lc || !label || !ctx || !lx) return;
     const root = document.documentElement;
     const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-    const fine = matchMedia("(pointer: fine)");
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
 
-    let w = 0, h = 0, raf = 0, start = 0;
-    let ink = "237 237 237", accent = "#7c9cff";
-    let aimX = 0, aimY = 0, leanX = 0, leanY = 0, last = 0;
-    let layers: Node[][] = [];
-    let edges: Edge[] = [];
-    let act: number[][] = [];
-    let step = -1;
-
-    // Deterministic (seeded), so the still frame and tests are stable.
-    let seed = 11;
-    const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-
-    const build = () => {
-      const sizes = w < 700 ? [3, 5, 6, 4, 2] : [4, 7, 8, 6, 3];
-      seed = 11;
-      // Each layer is a vertical column (input on the left, output on the right) with a little depth.
-      layers = sizes.map((n, li) =>
-        Array.from({ length: n }, (_, i) => ({
-          x: (li / (sizes.length - 1)) * 2.4 - 1.2,
-          y: (n === 1 ? 0 : i / (n - 1) - 0.5) * (0.25 + n * 0.11),
-          z: Math.sin(i * 1.7 + li) * 0.22,
-        })),
-      );
-      edges = [];
-      for (let l = 0; l < layers.length - 1; l++)
-        for (let i = 0; i < layers[l].length; i++)
-          for (let j = 0; j < layers[l + 1].length; j++) edges.push({ l, i, j, w: 0.2 + rand() * 0.8 });
-      step = -1;
-    };
-    const newStep = () => {
-      act = layers.map((col) => col.map(() => 0.25 + rand() * 0.75));
-      for (const e of edges) e.w = Math.max(0.1, Math.min(1, e.w + (rand() - 0.5) * 0.25)); // the "weight update"
-    };
+    let run: Run = createRun(seedFor(0));
+    let runs = 0, raf = 0, timer = 0, t0 = 0, training = false;
+    let ink = "22 22 22", accent = "#2f54eb", muted = "#5a5f69", bg = "#fcfcfd", mono = "monospace";
+    const size = { w: 0, h: 0, lw: 0, lh: 0 };
 
     const readColours = () => {
       const cs = getComputedStyle(root);
-      ink = cs.getPropertyValue("--dot").trim() || ink;
-      accent = cs.getPropertyValue("--mark").trim() || accent;
+      const v = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+      ink = v("--ink", ink); accent = v("--accent", accent); muted = v("--muted", muted); bg = v("--bg", bg);
+      mono = getComputedStyle(label).fontFamily || mono;
     };
-    const size = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = window.innerWidth; h = window.innerHeight;
-      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      build();
+    // Backing stores follow the CSS box (DPR capped at 2); only resized when the box changed.
+    const fit = () => {
+      const d = Math.min(window.devicePixelRatio || 1, 2);
+      const a = cv.getBoundingClientRect(), b = lc.getBoundingClientRect();
+      size.w = a.width; size.h = a.height; size.lw = b.width; size.lh = b.height;
+      for (const [c, x, r] of [[cv, ctx, a], [lc, lx, b]] as const) {
+        const W = Math.round(r.width * d), H = Math.round(r.height * d);
+        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+        x.setTransform(d, 0, 0, d, 0, 0);
+      }
     };
 
-    const dot = (x: number, y: number, r: number, fill: string, alpha: number) => {
-      ctx.globalAlpha = alpha; ctx.fillStyle = fill;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    };
-
-    const draw = (t: number) => {
-      const T = 6200, k = Math.floor(t / T), ph = (t % T) / T;
-      if (k !== step) { step = k; newStep(); }
+    const draw = () => {
+      const { w, h, lw, lh } = size;
       ctx.clearRect(0, 0, w, h);
-
-      // Camera: a gentle sway (not a spin, so the columns stay readable), leaning toward a fine pointer.
-      const ay = Math.sin(t * 0.00035) * 0.55 + leanX * 0.35, ax = 0.22 + leanY * 0.2;
-      const sy = Math.sin(ay), cy = Math.cos(ay), sx = Math.sin(ax), cx = Math.cos(ax);
-      // Desktop: centred behind the content column, away from the identity sheet's text.
-      const R = Math.min(Math.max(w, h) * 0.4, 820), ox = w * (w >= 1024 ? 0.62 : 0.5), oy = h * 0.52, D = 3;
-      const P = layers.map((col) => col.map((n) => {
-        const x1 = n.x * cy + n.z * sy, z1 = -n.x * sy + n.z * cy;
-        const y2 = n.y * cx - z1 * sx, z2 = n.y * sx + z1 * cx;
-        const s = D / (D + z2);
-        return { x: ox + x1 * s * R, y: oy + y2 * s * R, d: Math.max(0, Math.min(1, (1 - z2) / 2)) };
-      }));
-
-      const nl = layers.length - 1;
-      const fwd = ph < 0.5 ? (ph / 0.5) * nl : ph < 0.55 ? nl : -1; // forward pass position (in layers)
-      const bwd = ph >= 0.55 && ph < 0.95 ? nl - ((ph - 0.55) / 0.4) * nl : -1; // backward pass position
-
-      // Connections are batched into a few opacity buckets: one path and one stroke per bucket instead of one per
-      // line (measured: 120 separate strokes halved the frame rate under a 4x CPU throttle).
-      const BUCKETS = 6;
-      const paths = Array.from({ length: BUCKETS }, () => new Path2D());
-      for (const e of edges) {
-        const a = P[e.l][e.i], b = P[e.l + 1][e.j], d = (a.d + b.d) / 2;
-        const alpha = 0.03 + e.w * 0.08 + d * 0.06; // 0.03 .. 0.17 (quieter than Signal, Precision's restraint)
-        const path = paths[Math.min(BUCKETS - 1, Math.floor(((alpha - 0.03) / 0.14) * BUCKETS))];
-        path.moveTo(a.x, a.y); path.lineTo(b.x, b.y);
-      }
-      ctx.lineWidth = 1;
-      ctx.globalAlpha = 1;
-      paths.forEach((path, i) => {
-        ctx.strokeStyle = `rgb(${ink} / ${(0.03 + ((i + 0.5) / BUCKETS) * 0.14).toFixed(3)})`;
-        ctx.stroke(path);
+      const padX = 16, padY = 18, most = Math.max(...SIZES);
+      const pos = SIZES.map((n, l) => Array.from({ length: n }, (_, i) => ({
+        x: padX + ((w - padX * 2) * l) / (SIZES.length - 1),
+        y: h / 2 + (i - (n - 1) / 2) * Math.min(48, (h - padY * 2) / (most - 1)),
+      })));
+      // Weights: positive in the accent, negative in ink; width and opacity by strength within the layer.
+      const paths = Array.from({ length: BUCKETS * 2 }, () => new Path2D());
+      run.W.forEach((m, l) => {
+        let max = 0;
+        for (const row of m) for (const wt of row) max = Math.max(max, Math.abs(wt));
+        m.forEach((row, j) => row.forEach((wt, i) => {
+          const k = Math.min(BUCKETS - 1, Math.floor((Math.abs(wt) / (max || 1)) * BUCKETS));
+          const p = paths[(wt > 0 ? 0 : BUCKETS) + k], a = pos[l][i], b = pos[l + 1][j];
+          p.moveTo(a.x, a.y); p.lineTo(b.x, b.y);
+        }));
       });
-      for (const e of edges) {
-        const a = P[e.l][e.i], b = P[e.l + 1][e.j], d = (a.d + b.d) / 2;
-        if (fwd >= e.l && fwd < e.l + 1) {
-          const f = fwd - e.l;
-          dot(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, 1.8 + e.w * 1.4, accent, 0.4 + e.w * 0.5);
-        }
-        if (bwd > e.l && bwd <= e.l + 1) {
-          const f = bwd - e.l;
-          dot(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, 1.3, `rgb(${ink})`, 0.2 + d * 0.4);
-        }
-      }
-      P.forEach((col, li) => col.forEach((p, i) => {
-        dot(p.x, p.y, 3 + p.d * 2.5, `rgb(${ink})`, 0.25 + p.d * 0.4);
-        const lit = fwd >= li ? act[li][i] * Math.max(0, 1 - (fwd - li) * 0.35) : 0;
-        if (lit > 0.05) {
-          dot(p.x, p.y, 3 + p.d * 2.5, accent, lit);
-          ctx.globalAlpha = lit * 0.45; ctx.strokeStyle = accent; ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.arc(p.x, p.y, 7 + lit * 6, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
-        }
+      paths.forEach((p, n) => {
+        const m = ((n % BUCKETS) + 0.5) / BUCKETS;
+        ctx.lineWidth = 0.5 + m * 2.2;
+        ctx.globalAlpha = 0.12 + m * 0.6;
+        ctx.strokeStyle = n < BUCKETS ? accent : `rgb(${ink})`;
+        ctx.stroke(p);
+      });
+      // Nodes: an ink ring on the page colour, filled with the accent by the first sample's activation.
+      const acts = run.forward(run.X[0]);
+      pos.forEach((col, l) => col.forEach((p, i) => {
+        ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = bg; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = `rgb(${ink})`; ctx.stroke();
+        ctx.globalAlpha = Math.min(1, Math.abs(acts[l][i]));
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
       }));
       ctx.globalAlpha = 1;
+
+      // Loss: step on x, loss on y from 0 (bottom) to the first value (top); a label at each end of the line.
+      lx.clearRect(0, 0, lw, lh);
+      lx.font = `400 11px ${mono}`;
+      lx.fillStyle = muted;
+      const hist = run.history;
+      if (hist.length) {
+        const top = hist[0], x1 = lw - 64, y0 = 22, y1 = lh - 6;
+        lx.fillText(`loss ${top.toFixed(2)}`, 0, 12);
+        lx.strokeStyle = accent; lx.lineWidth = 1.75; lx.beginPath();
+        let ye = y1;
+        hist.forEach((v, i) => {
+          const x = (x1 * i) / (STEPS - 1), y = y0 + (1 - Math.min(v, top) / top) * (y1 - y0);
+          ye = y;
+          if (i) lx.lineTo(x, y); else lx.moveTo(x, y);
+        });
+        lx.stroke();
+        lx.fillText(hist[hist.length - 1].toFixed(3), (x1 * (hist.length - 1)) / (STEPS - 1) + 8, Math.max(12, ye - 2));
+      } else lx.fillText("loss", 0, 12);
+      label.textContent = `step ${run.step} of ${STEPS}`;
     };
 
+    const stop = () => {
+      cancelAnimationFrame(raf); raf = 0;
+      clearTimeout(timer); timer = 0;
+    };
+    // The caption and data-state="done" are set together, so React commits them in one render.
+    const finish = () => {
+      stop();
+      draw();
+      training = false;
+      setResult(summarize(run)?.text ?? "");
+      setPhase((p) => ({ ...p, state: "done" }));
+    };
+    // Reduced motion (or switched on mid-run): the rest of the run in short tasks, then the end state, once.
+    const finishQuietly = () => {
+      stop();
+      const chunk = () => {
+        run.train(run.step + CHUNK);
+        if (run.step < STEPS) timer = window.setTimeout(chunk, 0);
+        else finish();
+      };
+      chunk();
+    };
     const frame = (now: number) => {
-      const dt = last ? Math.min(now - last, 64) : 16;
-      last = now;
-      leanX += (aimX - leanX) * Math.min(1, dt * 0.004);
-      leanY += (aimY - leanY) * Math.min(1, dt * 0.004);
-      draw(now - start);
+      run.train(frameTarget(run.step, now - t0));
+      if (run.step >= STEPS) return finish();
+      draw();
       raf = requestAnimationFrame(frame);
     };
-    const canRun = () => !reduce.matches && !document.hidden && root.dataset.motion !== "paused";
-    const stop = () => { cancelAnimationFrame(raf); raf = 0; last = 0; };
-    // The still frame shows the forward pass mid-way, so a paused page still reads as a network training.
-    const still = () => { stop(); draw(1700); cv.dataset.field = "still"; };
-    const run = () => {
-      if (!canRun()) return still();
-      if (raf) return;
-      start = performance.now();
+    const start = (n: number) => {
+      stop();
+      run = createRun(seedFor(n));
+      training = true;
+      setPhase({ state: "training", run: n });
+      if (reduce.matches) return finishQuietly();
+      draw(); // step 0: the untrained network
+      t0 = performance.now();
       raf = requestAnimationFrame(frame);
-      cv.dataset.field = "running";
     };
+    retrain.current = () => start(++runs);
+
+    // Redraw (no frame loop) when the box or the colours change; a running loop picks changes up on its next frame.
+    const redraw = () => { fit(); if (!raf) draw(); };
+    const recolour = () => { readColours(); if (!raf) draw(); };
+    const resize = new ResizeObserver(redraw);
+    resize.observe(cv);
+    resize.observe(lc);
+    const theme = new MutationObserver(recolour);
+    theme.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    scheme.addEventListener("change", recolour);
+    const onReduce = () => { if (reduce.matches && training) finishQuietly(); };
+    reduce.addEventListener("change", onReduce);
 
     readColours();
-    size();
-    still();
-    // Start only once the animation clock runs (two frames fired, document.timeline advanced), as the monogram does.
-    let boot = requestAnimationFrame(() => {
-      boot = requestAnimationFrame(() => {
-        const t = document.timeline?.currentTime;
-        if (typeof t === "number" && t > 0) run();
-      });
-    });
-
-    const onMove = (e: PointerEvent) => { aimX = (e.clientX / w) * 2 - 1; aimY = (e.clientY / h) * 2 - 1; };
-    const onLeave = () => { aimX = aimY = 0; };
-    const onResize = () => { size(); if (!raf) draw(1700); };
-    const onVisibility = () => (document.hidden ? stop() : run());
-    // Theme (data-theme) changes the colours; data-motion pauses and resumes.
-    const prefs = new MutationObserver(() => { readColours(); if (canRun()) run(); else still(); });
-    prefs.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-motion"] });
-    const scheme = matchMedia("(prefers-color-scheme: dark)");
-    const onScheme = () => { readColours(); if (!raf) draw(1700); };
-
-    if (fine.matches) {
-      window.addEventListener("pointermove", onMove, { passive: true });
-      root.addEventListener("pointerleave", onLeave);
-    }
-    window.addEventListener("resize", onResize);
-    document.addEventListener("visibilitychange", onVisibility);
-    scheme.addEventListener("change", onScheme);
+    fit();
+    start(0);
+    // The label font (JetBrains Mono) may arrive after the first draw: draw the loss labels again with it.
+    let live = true;
+    document.fonts?.ready.then(() => { if (live) recolour(); });
     return () => {
-      cancelAnimationFrame(boot);
+      live = false;
       stop();
-      prefs.disconnect();
-      window.removeEventListener("pointermove", onMove);
-      root.removeEventListener("pointerleave", onLeave);
-      window.removeEventListener("resize", onResize);
-      document.removeEventListener("visibilitychange", onVisibility);
-      scheme.removeEventListener("change", onScheme);
+      resize.disconnect();
+      theme.disconnect();
+      scheme.removeEventListener("change", recolour);
+      reduce.removeEventListener("change", onReduce);
     };
   }, []);
 
-  return <canvas ref={ref} className="field" aria-hidden="true" data-testid="field" />;
+  const [, h1, h2, h3] = SIZES;
+  // A Retrain keeps the previous sentence on screen until the new one replaces it: emptying it moved everything under
+  // the figure on phones ~4 s after the click, outside the input window (a layout shift). Every run's sentence has the
+  // same length and its digits are tabular (globals.css), so the swap never rewraps. aria-busy holds the live region
+  // until the new result is in, so the old one is never read as new.
+  const retraining = phase.state === "training" && (phase.run ?? 0) > 0;
+  return (
+    <figure
+      ref={fig}
+      className="fig"
+      aria-labelledby="fig-cap"
+      data-testid="figure"
+      data-state={phase.state}
+      data-run={phase.run}
+    >
+      <div className="fig-head" aria-hidden="true">
+        <b>Figure 1</b>
+        <span className="fig-step" ref={stepLabel}>
+          {`${STEPS} steps`}
+        </span>
+      </div>
+      <div className="stage">
+        <canvas ref={net} aria-hidden="true" data-testid="field" />
+      </div>
+      <canvas ref={loss} className="loss" aria-hidden="true" />
+      <figcaption>
+        <p id="fig-cap">
+          A small network trains in your browser when this page opens: {SIZES[0]} inputs, three hidden layers of {h1},{" "}
+          {h2} and {h3}, {SIZES[SIZES.length - 1]} outputs, on {N} samples.{" "}
+          <span className="result" aria-live={announce ? "polite" : "off"} aria-busy={retraining || undefined}>
+            {result}
+          </span>
+        </p>
+        <button
+          type="button"
+          className="tool"
+          onClick={() => {
+            setAnnounce(true);
+            retrain.current();
+          }}
+        >
+          Retrain
+        </button>
+      </figcaption>
+    </figure>
+  );
 }

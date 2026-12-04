@@ -35,9 +35,16 @@ test("security headers are served on every page", async ({ request }) => {
 test("home page runs with zero CSP violations (theme toggle, copy, QR included)", async ({ page }) => {
   await recordViolations(page);
   await page.goto("/");
-  await page.getByRole("group", { name: "Colour mode" }).getByRole("button", { name: "Dark" }).click();
-  await page.getByRole("button", { name: "Show QR code" }).click();
+  await expect(page.getByTestId("figure")).toHaveAttribute("data-state", /training|done/); // hydrated
+  // The footer's Theme button steps System, Light, Dark.
+  const theme = page.locator(".foot").getByRole("button", { name: /^Theme: / });
+  await theme.click();
+  await expect(theme).toHaveText("Theme: light");
+  await theme.click();
+  await expect(theme).toHaveText("Theme: dark");
+  await page.locator(".foot").getByRole("button", { name: "QR code" }).click();
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("figure")).toHaveAttribute("data-state", "done", { timeout: 10_000 }); // the canvas ran
   await page.reload(); // exercises the pre-paint prefs script with a saved preference
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await violations(page)).toEqual([]);

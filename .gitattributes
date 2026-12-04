@@ -1,0 +1,2 @@
+# PDFs hold byte offsets (xref): never convert their line endings, even when one is all ASCII
+*.pdf binary

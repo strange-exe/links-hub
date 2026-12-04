@@ -1,22 +1,24 @@
 # links.abhinesh.codes
 
-Link hub for Abhinesh Gangwar, in the "Precision" style: graphite surfaces with hairlines and one electric-blue
-accent, a command menu (Ctrl/Cmd+K), a 3D neural network training behind solid sheets, kinetic type, and a
-self-drawing AG monogram. It's built with Next.js and exported as static files, so any static host can serve it.
+Link hub for Abhinesh Gangwar, in the "Converged" style: one continuous page with square geometry, 1 px rules,
+light display type and one blue. Its one moment is Figure 1, a small neural network that really trains in the
+browser when the page opens and then stops. It's built with Next.js and exported as static files, so any static
+host can serve it.
 
 ## Features
 
-- Resume-first layout for recruiters, then the featured project and grouped profile links (two columns on desktop)
+- Resume-first layout for recruiters: View resume, Email and Copy email under the name, then grouped profile links
+  and the featured project
+- Figure 1: a real 4-7-8-6-3 network (tanh, softmax, gradient descent with momentum, [`lib/converge.ts`](lib/converge.ts))
+  trains on a toy task in about 4 s, draws its real weights and loss curve, and stops; Retrain runs it again on a new
+  seed. The caption's numbers are computed (the first run's at build time). Reduced motion draws the trained end state
+  with no animation.
+- A rotating line of the owner's own phrases under the role, with its own Pause control (WCAG 2.2.2); the choice is saved
 - Custom resume viewer at `/resume/`: PDF.js renders the live PDF from abhinesh.codes, with a page counter, zoom
   (buttons, plus `-` `+` `0` while the document has focus), a real download, and loading and error states. PDF.js loads only on that page.
-- Canvas 3D neural network training (no three.js): forward and backward passes sweep through the layers; it pauses in
-  hidden tabs and with the Pause control (WCAG 2.2.2), and draws one still frame under `prefers-reduced-motion`
-- Command menu (Ctrl/Cmd+K or the command bar): an accessible dialog with a searchable list of every link and action
-- Motion that never hides content: letter-by-letter name, settling sheets, a tilting featured card with a
-  travelling edge light, accent bars on link rows, a magnetic View resume button styled like the portfolio's,
-  and a skills strip
-- Phosphor icons rendered on the server (no icon JavaScript in the browser)
-- Light and dark mode that follows the system, with a saved manual override and no flash on load
+- Command menu (Ctrl/Cmd+K or the footer's Commands button): an accessible dialog with a searchable list of every
+  link and action
+- Light and dark mode that follows the system, with a saved manual override (the footer's Theme button) and no flash on load
 - Copy-email button with success and failure feedback, and a QR code in a native `<dialog>`
 - Open Graph image, favicon set, and `Person` JSON-LD with `sameAs`
 
@@ -40,7 +42,7 @@ Two things follow the portfolio instead, so they never need editing here:
 | `npm run preview` | Serves `out/` at http://127.0.0.1:4173 |
 | `npm run lint` / `npm run typecheck` | ESLint (Next.js core-web-vitals + TypeScript) and `tsc` |
 | `npm run test:e2e` | Playwright against the built `out/` in Chromium, Firefox and WebKit (run `build` first) |
-| `npm run test:unit` | Node tests for the portfolio sync (`scripts/sync-portfolio.test.mjs`) |
+| `npm run test:unit` | Node tests for the portfolio sync, the PDF link rules and the figure's network (`scripts/*.test.mjs`) |
 | `npm run sync` | Copies the portfolio's pinned project into `lib/featured.json` (needs the network) |
 | `npm run check` | All of the above, in CI order |
 | `npm run images` | Regenerates `app/apple-icon.png`, `app/favicon.ico` and `app/opengraph-image.png` |
@@ -52,11 +54,12 @@ it runs alongside `npm run preview` (4173); set `E2E_PORT` if 4174 is taken. Git
 
 `e2e/site.spec.ts` covers:
 
-- **Layout:** desktop 1440 and mobile 390, light and dark. The resume button sits above the fold, with no overflow (also at 320 px) and no console or network errors.
+- **Layout:** desktop 1440 and mobile 390, light and dark. View resume, Email and Copy email sit above the fold, with no overflow (also at 320 px) and no console or network errors.
 - **Accessibility:** axe (WCAG 2.2 AA) and token contrast.
 - **Favicon:** the declared icons are fetched and their bytes checked.
-- **Motion:** reduced motion, the pause control and its persistence.
-- **Interactions:** colour-mode persistence, copy-email success and failure, QR dialog focus handling, the command menu (keys, filtering, empty state, focus return, actions, axe), keyboard order, and the JSON-LD.
+- **Figure:** training then done in about 4 s, computed caption numbers (also in the static HTML), no animation frames after it finishes, Retrain, reduced motion, no layout shift.
+- **Motion:** no perpetual animation, the rotating roles and their Pause (persistence, old saved values), reduced motion.
+- **Interactions:** the footer's Theme button and theme-color, copy-email success and failure, QR dialog focus handling, the command menu (keys, filtering, empty state, focus return, actions, axe), keyboard order, and the JSON-LD.
 
 ## Deploying
 

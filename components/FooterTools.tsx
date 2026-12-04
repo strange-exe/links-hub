@@ -1,22 +1,21 @@
 "use client";
 
 import Image from "next/image";
-import { CopyIcon, PauseIcon, PlayIcon, QrCodeIcon } from "@phosphor-icons/react/ssr";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TOOLS_EVENT, type ToolAction } from "@/components/CommandPalette";
-import { getMotion, getTheme, serverMotion, serverTheme, setPref, subscribe, type Theme } from "@/lib/prefs";
+import { getTheme, nextTheme, serverTheme, setPref, subscribe } from "@/lib/prefs";
 import { SITE_URL, profile } from "@/lib/profile";
 
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
-
+/**
+ * The footer's quiet tools, and the feedback every tool shares:
+ * - Theme: one button that steps System, Light, Dark; its label is the current mode ("Theme: system").
+ * - QR code: a native modal <dialog> (focus containment, Escape, focus returns to the opener).
+ * - The copy-email toast, a live region that always exists, so its message is announced. Copy email itself sits by
+ *   the actions (components/CopyEmail.tsx) and the command menu runs it too, both through a `tools:run` event.
+ */
 export default function FooterTools() {
   const [toast, setToast] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
   const theme = useSyncExternalStore(subscribe, getTheme, serverTheme);
-  const paused = useSyncExternalStore(subscribe, getMotion, serverMotion) === "paused";
   const dialogRef = useRef<HTMLDialogElement>(null);
   const timer = useRef<number | undefined>(undefined);
 
@@ -37,7 +36,6 @@ export default function FooterTools() {
     }
   }, []);
 
-  // The command menu runs these through an event, so the feedback stays here.
   useEffect(() => {
     const onRun = (e: Event) => {
       const action = (e as CustomEvent<ToolAction>).detail;
@@ -49,36 +47,16 @@ export default function FooterTools() {
   }, [copyEmail]);
 
   return (
-    <div className="tools">
-      <div className="tool-row">
-        <button type="button" className="pill small" onClick={copyEmail}>
-          <CopyIcon size={18} weight="light" aria-hidden="true" />
-          Copy email
-        </button>
-        <button type="button" className="pill small" onClick={() => dialogRef.current?.showModal()}>
-          <QrCodeIcon size={18} weight="light" aria-hidden="true" />
-          Show QR code
-        </button>
-      </div>
+    <>
+      <button type="button" className="tool" onClick={() => setPref("theme", nextTheme(theme))}>
+        Theme: {theme}
+      </button>
+      <button type="button" className="tool" onClick={() => dialogRef.current?.showModal()}>
+        QR code
+      </button>
       <p className="toast" role="status" data-kind={toast?.kind}>
         {toast?.text}
       </p>
-
-      <div className="prefs">
-        <div className="modes" role="group" aria-label="Colour mode">
-          {THEMES.map((t) => (
-            <button key={t.value} type="button" aria-pressed={theme === t.value} onClick={() => setPref("theme", t.value)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-        {/* WCAG 2.2.2: the network, the strip and the loops move for longer than 5 s, so visitors can stop them. */}
-        <button type="button" className="motion" aria-pressed={paused} onClick={() => setPref("motion", paused ? "on" : "paused")}>
-          {paused ? <PlayIcon size={16} weight="light" aria-hidden="true" /> : <PauseIcon size={16} weight="light" aria-hidden="true" />}
-          Pause<span className="sr-only"> background animation</span>
-        </button>
-      </div>
-
       <dialog
         ref={dialogRef}
         className="qr-dialog"
@@ -94,11 +72,11 @@ export default function FooterTools() {
         </div>
         <p className="qr-url">{SITE_URL.replace("https://", "")}</p>
         <form method="dialog">
-          <button type="submit" className="pill" autoFocus>
+          <button type="submit" className="btn" autoFocus>
             Close
           </button>
         </form>
       </dialog>
-    </div>
+    </>
   );
 }
