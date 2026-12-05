@@ -20,8 +20,8 @@ captions, a grid that shows).
   real 4-7-8-6-3 network that trains in the browser when the page opens, converges in about 4 s and stops. Its
   caption states the real numbers. Everything around it is quiet.
 - **Removed with Precision** (every perpetual loop): the travelling conic borders, the skills marquee, the command
-  bar's typed text and caret, the status ping dot, the monogram's draw loop, the featured tilt and the magnetic
-  button, the dot grid, sheets, radii and shadows.
+  bar's typed text and caret, the status ping dot, the monogram's draw loop (brought back by the owner on
+  2026-12-05, see Changelog), the featured tilt and the magnetic button, the dot grid, sheets, radii and shadows.
 - **Added on the owner's request (2026-12-03, "cycle through roles and add a pause button but blend it with the
   styling"):** a rotating line of roles under the role sentence, with its own Pause control styled as a quiet
   `.tool` (the same look as Copy email and Retrain). The preview had dropped Pause; the owner's message wins.
@@ -30,7 +30,7 @@ captions, a grid that shows).
 
 ## Reading order
 
-1. AG monogram (static), name in two lines, role sentence ("B.Tech CSE (AI & ML) at Graphic Era, Dehradun.")
+1. AG monogram (7 s draw loop), name in two lines, role sentence ("B.Tech CSE (AI & ML) at Graphic Era, Dehradun.")
 2. Rotating roles line with its Pause / Resume tool in a column beside the phrase's first line; when the column is
    under 14rem (only large text on a phone) Pause sits under the phrase instead (every phrase takes the same number of
    lines; see Motion)
@@ -321,3 +321,8 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   and `#86a2ff` on dark ones. Chrome, Edge and Firefox apply the rules; Safari ignores them and keeps the tile. The
   animated frames read the same resolved colours. `favicon.ico` and `apple-icon.png` keep the tile (fallbacks; iOS
   needs an opaque square).
+- 2026-12-05: The on-page monogram loops again (owner: "initials were being animated in a loop on links site, but now
+  it doesn't"; confirmed they meant the AG on the page). Restored from before the Converged redesign (`2593846^`): the
+  same `Monogram.tsx` clock guard, the same `ag-loop` keyframes and timing (draw 1.6 s, hold, erase 1 s, beat; 7 s), and
+  the same tests. Off under reduced motion, fully drawn on a stalled clock, and stopped fully drawn by Pause, which
+  now pauses the roles, the monogram and the tab icon together.

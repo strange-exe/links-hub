@@ -189,6 +189,23 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
 /* ---------- identity ---------- */
 .mark { display: block; width: 52px; height: 33px; color: var(--mark); }
 .mark path { fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The 7 s draw/hold/erase loop, restored from before the Converged redesign (owner, 2026-12-05). Both letters draw
+     together over 1.6 s at one pen speed (dash lengths in user units), hold, erase over 1 s from the start of each
+     stroke, a 0.4 s beat, redraw. Monogram.tsx adds .looping only once the animation clock is running. Dash = gap =
+     --len, so no zero-length dash touches a path end (no round-cap dots). --back is spelled out: calc(var(--len) * -1)
+     on a unitless number is invalid for stroke-dashoffset in Chromium (NaN) and Firefox (dropped). */
+  .mark .strokes path:first-child { --len: 140; --back: -140; }
+  .mark .strokes path:last-child { --len: 160; --back: -160; }
+  .mark.looping .strokes path { stroke-dasharray: var(--len); animation: ag-loop 7s 0.15s infinite both; }
+  @keyframes ag-loop {
+    0% { stroke-dashoffset: var(--len); animation-timing-function: var(--ease-in-out); }
+    22.86%, 80% { stroke-dashoffset: 0; animation-timing-function: var(--ease-in-out); }
+    94.29%, 100% { stroke-dashoffset: var(--back); }
+  }
+  /* Pause control: stop the loop with the mark fully drawn (not frozen mid-erase). */
+  :root[data-motion="paused"] .mark.looping .strokes path { animation: none; stroke-dasharray: none; }
+}
 /* The longest word, "Abhinesh", is 3.88 em in Geist Light (3.92 em in the fallback), so at most 1/4.2 of the column:
    with a large browser font on a phone (200% text at 320 px asked for 96 px in a 288 px column) the name shrinks to
    fit instead of scrolling sideways or breaking inside a word. At default text sizes the display size always wins. */

@@ -459,18 +459,104 @@ test("hero content is fully visible immediately: the entrance moves, never fades
 });
 
 // The Converged spec removed every perpetual loop (network background, monogram, ping, typed bar, caret, conic
-// borders, marquee). The one thing that keeps changing is the roles line, which has its own Pause.
-test("no perpetual animation on the page, and the removed loops stay removed", async ({ page }) => {
+// borders, marquee). The owner brought the monogram's draw loop back (2026-12-05); it and the roles line both stop
+// under Pause. Everything else stays removed.
+test("no perpetual animation but the monogram's, and the other removed loops stay removed", async ({ page }) => {
   await openIn(page, { reducedMotion: "no-preference" });
   await hydrated(page);
   const infinite = await page.evaluate(() =>
     document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity).map((a) => (a as CSSAnimation).animationName),
   );
-  expect(infinite).toEqual([]);
-  for (const gone of [".ticker", ".cmd .typed", ".caret", ".dot", ".looping", ".tilt", ".magnet"]) await expect(page.locator(gone)).toHaveCount(0);
+  expect([...new Set(infinite)]).toEqual(["ag-loop"]);
+  for (const gone of [".ticker", ".cmd .typed", ".caret", ".dot", ".tilt", ".magnet"]) await expect(page.locator(gone)).toHaveCount(0);
   const css = readFileSync(path.resolve("app/globals.css"), "utf8");
   expect(css).not.toContain("conic-gradient");
-  expect(css).not.toMatch(/@keyframes (orbit|ticker|ping|caret|ag-loop)\b/);
+  expect(css).not.toMatch(/@keyframes (orbit|ticker|ping|caret)\b/);
+});
+
+// ---------- monogram draw loop (restored 2026-12-05 from 2593846^, same tests) ----------
+
+// Records whether the monogram's loop class was ever added, from the first moment of each load.
+async function watchDraw(page: Page, stallClock = false) {
+  await page.addInitScript((stall) => {
+    const w = window as unknown as { __drew: boolean };
+    w.__drew = false;
+    // Cold-start stall. On the prototype: after a reload WebKit swaps in a new document.timeline object after init
+    // scripts run, so an override on the instance was silently lost there.
+    if (stall) Object.defineProperty(DocumentTimeline.prototype, "currentTime", { get: () => 0, configurable: true });
+    new MutationObserver((records) => {
+      if (records.some((r) => (r.target as Element).classList?.contains("looping"))) w.__drew = true;
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  }, stallClock);
+}
+const drew = (page: Page) => page.evaluate(() => (window as unknown as { __drew: boolean }).__drew);
+// Wait on the component's recorded decision, never on time or frame counts: headless Chromium can go 800 ms+
+// without a frame, and WebKit can run several frames before hydration, so timed waits passed vacuously.
+const markEl = (page: Page) => page.locator(".mark[data-draw]");
+const strokes = (page: Page) =>
+  page.locator(".mark .strokes path").evaluateAll((ps) =>
+    ps.map((p) => ({ anim: getComputedStyle(p).animationName, dash: getComputedStyle(p).strokeDasharray })),
+  );
+const STATIC = [{ anim: "none", dash: "none" }, { anim: "none", dash: "none" }];
+// Seeks every loop animation to time t (ms) and returns each stroke's dash offset there.
+const offsetsAt = (page: Page, t: number) =>
+  page.evaluate((t) => {
+    const paths = [...document.querySelectorAll(".mark .strokes path")];
+    for (const a of document.getAnimations()) {
+      if ((a as CSSAnimation).animationName !== "ag-loop") continue;
+      a.pause();
+      a.currentTime = t;
+    }
+    return paths.map((p) => parseFloat(getComputedStyle(p).strokeDashoffset));
+  }, t);
+
+test("monogram loops: both letters draw together, hold fully drawn, erase, repeat", async ({ page }) => {
+  await watchDraw(page);
+  await openIn(page, { reducedMotion: "no-preference" });
+  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
+  expect(await strokes(page)).toEqual([{ anim: "ag-loop", dash: "140px" }, { anim: "ag-loop", dash: "160px" }]);
+  const timing = await page.evaluate(() =>
+    document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "ag-loop")
+      .map((a) => a.effect!.getComputedTiming().iterations),
+  );
+  expect(timing).toEqual([Infinity, Infinity]);
+  expect(await offsetsAt(page, 150)).toEqual([140, 160]); // start: hidden
+  expect(await offsetsAt(page, 150 + 3_000)).toEqual([0, 0]); // hold: fully drawn
+  expect(await offsetsAt(page, 150 + 6_800)).toEqual([-140, -160]); // after the erase: hidden
+  expect(await offsetsAt(page, 150 + 7_000 + 3_000)).toEqual([0, 0]); // second cycle: drawn again
+});
+
+test("monogram stays fully drawn when the animation clock is stalled (cold start)", async ({ page }) => {
+  await watchDraw(page, true);
+  await openIn(page, { reducedMotion: "no-preference" });
+  await expect(markEl(page)).toHaveAttribute("data-draw", "skip-clock", { timeout: 8_000 });
+  expect(await drew(page)).toBe(false);
+  expect(await strokes(page)).toEqual(STATIC);
+});
+
+test("monogram: reduced motion keeps it fully drawn", async ({ page }) => {
+  await watchDraw(page);
+  await openIn(page, { reducedMotion: "reduce" });
+  await expect(markEl(page)).toHaveAttribute("data-draw", "skip-motion", { timeout: 8_000 });
+  expect(await drew(page)).toBe(false);
+  expect(await strokes(page)).toEqual(STATIC);
+});
+
+test("Pause stops the monogram loop fully drawn, and resuming restarts it", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
+  await motionBtn(page).click();
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "paused");
+  expect(await strokes(page)).toEqual(STATIC);
+  await page.reload(); // paused from the first frame
+  await hydrated(page);
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "paused");
+  await expect(markEl(page)).toHaveAttribute("data-draw", "looping", { timeout: 8_000 });
+  expect(await strokes(page)).toEqual(STATIC);
+  await motionBtn(page).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-motion", /.*/);
+  expect((await strokes(page)).map((s) => s.anim)).toEqual(["ag-loop", "ag-loop"]);
 });
 
 // F15: content never waits on an entrance. On a cold start the animation clock can stall; the page then settles the
