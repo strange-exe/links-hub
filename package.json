@@ -15,7 +15,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
-    "test:unit": "node --test scripts/sync-portfolio.test.mjs scripts/pdf-links.test.mjs scripts/converge.test.mjs",
+    "test:unit": "node --test scripts/sync-portfolio.test.mjs scripts/pdf-links.test.mjs scripts/converge.test.mjs scripts/tab-icon.test.mjs",
     "sync": "node scripts/sync-portfolio.mjs",
     "images": "node scripts/gen-images.mjs",
     "check": "npm run lint && npm run typecheck && npm run test:unit && npm run build && npm run test:e2e"

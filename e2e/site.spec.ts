@@ -161,7 +161,9 @@ for (const scheme of ["light", "dark"] as const) {
 
 // lessons.md 2026-10-12 (Setu): no console error or axe rule catches a missing favicon. Fetch and check bytes.
 test("favicon and apple-touch-icon exist and match their declared format", async ({ page, request }) => {
-  await page.goto("/");
+  // Reduced motion: the declared icons stay as served (the animated tab icon switches them off and swaps in frames).
+  await openIn(page, { reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "off");
   const icons = await page.$$eval('link[rel~="icon"], link[rel="apple-touch-icon"]', (els) =>
     els.map((e) => ({ rel: e.getAttribute("rel"), href: (e as HTMLLinkElement).href, type: e.getAttribute("type") })),
   );
@@ -1653,4 +1655,79 @@ test("square geometry, no shadows, and brand assets use the live palette", async
     [...document.querySelectorAll("main *")].filter((el) => getComputedStyle(el).borderTopLeftRadius !== "0px").map((el) => el.className),
   );
   expect(rounded).toEqual([]);
+});
+
+// public/tab-icon.js: the tab icon redraws the monogram on a 7 s loop, from a PNG frame on one <link rel="icon">.
+const tabIcon = (page: Page) => page.locator("#tab-icon-live");
+const iconLinks = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll('link[rel~="icon"]')].map((l) => l.id || l.getAttribute("href")));
+
+test("tab icon: loops while visible, as the only icon link, with no console errors", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page); // React re-inserts the icon links it rendered when it hydrates; they must not come back
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
+  expect(await iconLinks(page)).toEqual(["tab-icon-live"]);
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+  // The draw-in lasts 1.6 s after the loop starts: frames change during it.
+  const frames = new Set<string>();
+  for (let i = 0; i < 8; i++) {
+    frames.add((await tabIcon(page).getAttribute("href"))!);
+    await page.waitForTimeout(150);
+  }
+  expect([...frames].every((f) => f.startsWith("data:image/png;base64,"))).toBe(true);
+  expect(frames.size).toBeGreaterThan(1);
+  expect(errors).toEqual([]);
+});
+
+// The first version removed Next's icon links; React still held them and the client-side Back to links crashed.
+test("tab icon: switches the static icons off without removing them, and survives client-side navigation", async ({ page }) => {
+  const errors = collectErrors(page);
+  const pdf = readFileSync(path.resolve("e2e/fixtures/resume-fixture.pdf"));
+  await page.route(/\.pdf(\?|$)/, (r) =>
+    r.fulfill({ status: 200, body: pdf, headers: { "content-type": "application/pdf", "access-control-allow-origin": "*" } }),
+  );
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  await expect(page.locator('link[rel="tab-icon-off"]')).not.toHaveCount(0);
+  await page.getByRole("link", { name: "View resume" }).click();
+  await expect(page).toHaveURL(/\/resume\/?$/);
+  await page.getByRole("link", { name: "Back to links" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Abhinesh Gangwar" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
+  expect(await iconLinks(page)).toEqual(["tab-icon-live"]);
+  expect(errors).toEqual([]);
+});
+
+test("tab icon: reduced motion keeps the static icons and no loop", async ({ page }) => {
+  await openIn(page, { reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "off");
+  await expect(tabIcon(page)).toHaveCount(0);
+  await expect(page.locator('link[rel~="icon"][type="image/svg+xml"]')).toHaveCount(1);
+});
+
+test("tab icon: a hidden tab and the Pause control both stop it fully drawn", async ({ page }) => {
+  await openIn(page, { reducedMotion: "no-preference" });
+  await hydrated(page);
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  const still = async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "still");
+    const first = await tabIcon(page).getAttribute("href");
+    await page.waitForTimeout(500);
+    expect(await tabIcon(page).getAttribute("href")).toBe(first);
+    return first;
+  };
+  await setHidden(true);
+  const full = await still();
+  await setHidden(false);
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
+  await motionBtn(page).click();
+  expect(await still()).toBe(full);
+  await motionBtn(page).click();
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
 });

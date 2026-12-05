@@ -308,3 +308,10 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
 - 2026-12-04: Leftovers: fallback faces loaded without JavaScript (hidden `body::before/::after` runs; Firefox's
   25-110 ms post-paint reflow is a recorded limit), the scripted tools take no space under `scripting: none`, and
   "Graphic Era" kept on one line.
+- 2026-12-05: Animated tab icon, at the owner's request ("can we have an animated tab icon? like i had previously
+  on the links AG icon animation loop?", both sites). The one loop since the Converged redesign, and it is only in
+  the tab strip: `public/tab-icon.js` redraws `app/icon.svg` on the old monogram's 7 s timing (draw 1.6 s, hold,
+  erase 1 s, a blank beat) as PNG frames at 15 fps. It is off under reduced motion, still (fully drawn) in a
+  hidden tab and under Pause, and leaves Next's icon links in place with their rel switched off (removing them
+  crashed the client-side Back to links). Safari ignores scripted favicons and keeps the static icon. The same
+  file ships on abhinesh.codes.

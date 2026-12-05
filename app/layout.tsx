@@ -97,6 +97,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: prefsScript }} />
         <script dangerouslySetInnerHTML={{ __html: fallbackFontsScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(personLd) }} />
+        {/* Animated tab icon (the monogram's 7 s draw loop); a same-origin file, so script-src 'self' covers it.
+            The identical file ships on abhinesh.codes; scripts/tab-icon.test.mjs checks its timing. */}
+        <script src="/tab-icon.js" defer />
       </head>
       <body>
         <ThemeColorSync />
