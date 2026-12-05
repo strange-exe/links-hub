@@ -119,6 +119,16 @@ loop). Decided 2026-12-03 (review): Figure 1 runs whatever `motion` says. It is 
   fonts delayed 1.2 s and blocked, at 320, 360, 375, 390, 414, 1024 and 1440 px, three engines, every box sampled
   each frame, Chromium layout-shift score under 0.001. Not testable here: macOS/iOS (Arial, Menlo) and Android
   (Roboto) fallbacks use published metrics, not measurements.
+- **No late swap (2026-12-05, first CI run on Linux):** the e2e font tests failed on Ubuntu, where the Arial face
+  resolves to its twin Liberation Sans: the tagline "Building AI tools and intelligent systems." took one line in the
+  fallback and two in Geist at 1024 px (27 px move), and the caption gained a line at 390 px (21 px). Sweeping the Arial
+  `size-adjust` in WSL (102.4-104.8%, and a capitals-only face via `unicode-range`) found no value that passes every
+  width: from 102.8% the tagline wraps the other way without JavaScript at 390 px; below 103.6% the caption still moves.
+  macOS (real Arial) has the same wraps. So both web fonts load with `font-display: optional` (`app/layout.tsx`): they
+  are preloaded and used if ready within the browser's short block period (about 100 ms); a visit where they are later
+  keeps the fallback throughout, and the next visit uses the cached web font. The fallback faces above still decide how
+  that visit looks. Evidence: `.claude/verify/linux-fonts/` (sweeps, `optional-102.4.log`: 25/25 font tests in Linux
+  Chromium).
 - **Without JavaScript (2026-12-04, leftover 1):** the script can't run, so Firefox drew system fonts until the web
   fonts arrived, and the late swap moved the page: the caption 21 px at 320 px, the skills sentence 19 px at 1440 px
   (and 52 px at 360 px, which was Copy email's kept box wrapping; that box is gone without JavaScript, see Tools).

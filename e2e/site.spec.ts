@@ -1037,8 +1037,14 @@ const LOAD_TRACK = [".name", ".roles", ".status", ".ctas", ".fig", ".fig figcapt
 for (const fonts of ["late", "blocked"] as const)
   for (const width of [320, 360, 375, 390, 414, 1024, 1440])
     test(`web fonts ${fonts} at ${width} px: nothing on screen moves while the page loads`, async ({ page }, info) => {
+      // font-display: optional (app/layout.tsx): a late font may never apply, and Firefox and WebKit then never report
+      // it "loaded" (Chromium does). The test waits for the delayed files to be delivered, whatever the engine does next.
+      const woff = { asked: 0, done: 0 };
+      page.on("requestfinished", (q) => { if (q.url().endsWith(".woff2")) woff.done++; });
+      page.on("requestfailed", (q) => { if (q.url().endsWith(".woff2")) woff.done++; });
       if (fonts === "late")
         await page.route("**/*.woff2", async (r) => {
+          woff.asked++;
           await new Promise((ok) => setTimeout(ok, 1_200));
           await r.continue();
         });
@@ -1083,8 +1089,10 @@ for (const fonts of ["late", "blocked"] as const)
       await hydrated(page);
       await page.evaluate(() => document.fonts.ready);
       const loaded = () => page.evaluate(() => [...document.fonts].filter((f) => !/Fallback/.test(f.family) && f.status === "loaded").map((f) => f.family));
-      if (fonts === "late") await expect.poll(loaded, { timeout: 8_000 }).toEqual(expect.arrayContaining(["Geist", "JetBrains Mono"]));
-      else expect(await loaded(), "web fonts loaded").toEqual([]);
+      if (fonts === "late") {
+        await expect.poll(() => woff.asked, { timeout: 8_000 }).toBeGreaterThanOrEqual(2); // Geist and JetBrains Mono
+        await expect.poll(() => woff.done >= woff.asked, { timeout: 8_000 }).toBe(true);
+      } else expect(await loaded(), "web fonts loaded").toEqual([]);
       await page.waitForTimeout(600); // a re-fit after the swap would land within a frame or two
       const got = await page.evaluate(() => {
         const w = window as unknown as { __moves: string[]; __offscreen: string[]; __shift: number; __early: boolean };
@@ -1108,7 +1116,11 @@ for (const width of [320, 360, 390, 1440])
     const height = width >= 1024 ? 900 : 844;
     const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height } });
     const page = await ctx.newPage();
+    const woff = { asked: 0, done: 0 };
+    page.on("requestfinished", (q) => { if (q.url().endsWith(".woff2")) woff.done++; });
+    page.on("requestfailed", (q) => { if (q.url().endsWith(".woff2")) woff.done++; });
     await page.route("**/*.woff2", async (r) => {
+      woff.asked++;
       await new Promise((ok) => setTimeout(ok, 2_500));
       await r.continue();
     });
@@ -1133,7 +1145,9 @@ for (const width of [320, 360, 390, 1440])
     await page.waitForTimeout(200);
     const early = await grab();
     expect(early.geist, "the early read is before the web fonts").toBe(false);
-    await expect.poll(async () => (await grab()).geist, { timeout: 10_000 }).toBe(true);
+    // The delayed files are in; with font-display: optional the engine may or may not apply them, and nothing may move
+    await expect.poll(() => woff.asked, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => woff.done >= woff.asked, { timeout: 10_000 }).toBe(true);
     await page.waitForTimeout(300);
     const late = await grab();
     await ctx.close();

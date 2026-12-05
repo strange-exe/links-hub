@@ -13,8 +13,13 @@ import "./globals.css";
 // wrapped to its own line on phones until the web font arrived), and its class variables list that fallback second.
 // (adjustFontFallback: false did not stop Turbopack 16.4.6 emitting it, checked in the build output.) The loaders
 // must be assigned to a module-level const, and the variables stay on <html> for anything that wants the plain stack.
-const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
+// display "optional": the preloaded web fonts are used only if they are ready within the browser's short block
+// period; otherwise this visit keeps the metric-matched fallback and the next one (cached) gets the web font. With
+// "swap", a late font re-wrapped lines the fallback can't match exactly: Arial and its Linux twin Liberation Sans
+// (macOS, Linux) put "Building AI tools and intelligent systems." on one line where Geist takes two at 1024 px, and
+// no size-adjust fixes every width (102.8% fixed 1024 and broke 390 px without JS; first CI run on Linux, 2026-12-05).
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "optional" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "optional" });
 
 const description = `${profile.role}. ${profile.tagline} ${profile.status}.`;
 
