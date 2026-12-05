@@ -5,6 +5,9 @@
 // Filled shapes (the portfolio's serif AG) trace their outline instead, then fill in, and fade as the outline erases.
 // Each frame is drawn on a 64 px canvas and set as a PNG data URL on one <link rel="icon">; when the loop stops, that
 // link shows the fully drawn icon, which is the static SVG drawn as is.
+// Colours come from the SVG as the browser resolves it, its own prefers-color-scheme rules included (both icons drop
+// their dark tile on light and dark tab strips in Chrome, Edge and Firefox, and pick a mark colour for each), and are
+// read again when the scheme changes.
 //
 // - Browsers run timers in a background tab rarely or not at all, and that is when the tab strip shows the icon, so a
 //   hidden tab gets the fully drawn icon and the loop restarts when the tab is shown again.
@@ -51,29 +54,31 @@
     return /m/.test(d) ? [d] : d.split(/(?=M)/).filter(function (s) { return s.trim(); });
   }
 
+  // The icon is read from a live copy in a shadow root: its own <style> (the colour-scheme rules that drop the tile
+  // and recolour the mark) applies there and nowhere else, getComputedStyle resolves the colours for the current
+  // scheme, and getTotalLength gets a rendered element, which some engines need. The copy stays, hidden, so the
+  // colours can be read again when the scheme changes.
   function parseIcon(text) {
     var doc = new DOMParser().parseFromString(text, "image/svg+xml");
-    var svg = doc.documentElement;
-    if (!svg || svg.nodeName !== "svg") throw new Error("no svg");
+    var src = doc.documentElement;
+    if (!src || src.nodeName !== "svg") throw new Error("no svg");
+    var host = document.createElement("div");
+    host.setAttribute("aria-hidden", "true");
+    host.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
+    var shadow = host.attachShadow ? host.attachShadow({ mode: "closed" }) : host;
+    var svg = document.importNode(src, true);
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
+    shadow.appendChild(svg);
+    document.body.appendChild(host);
     var vb = (svg.getAttribute("viewBox") || "0 0 64 64").split(/[\s,]+/).map(Number);
-    // Measure in a hidden copy in the page: getTotalLength needs a rendered element in some engines.
-    var holder = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    holder.setAttribute("width", "0");
-    holder.setAttribute("height", "0");
-    holder.setAttribute("aria-hidden", "true");
-    holder.style.position = "absolute";
-    document.body.appendChild(holder);
     var measure = function (d) {
       var p = document.createElementNS("http://www.w3.org/2000/svg", "path");
       p.setAttribute("d", d);
-      holder.appendChild(p);
+      svg.appendChild(p);
       var n = p.getTotalLength();
-      holder.removeChild(p);
+      svg.removeChild(p);
       return n;
-    };
-    var inherit = function (el, name) {
-      for (var n = el; n && n.getAttribute; n = n.parentNode) if (n.getAttribute(name) != null) return n.getAttribute(name);
-      return null;
     };
     var shift = function (el) {
       var x = 0, y = 0;
@@ -87,25 +92,31 @@
     var paths = Array.prototype.map.call(svg.querySelectorAll("path"), function (el) {
       var d = el.getAttribute("d");
       var parts = subpaths(d);
-      var stroke = inherit(el, "stroke");
       return {
-        d: d,
+        el: el,
         parts: parts.map(function (s) { return new Path2D(s); }),
         whole: new Path2D(d),
         len: Math.max.apply(null, parts.map(measure)) + 1,
-        fill: inherit(el, "fill"),
-        stroke: stroke && stroke !== "none" ? stroke : null,
-        width: +(inherit(el, "stroke-width") || 1),
         at: shift(el),
       };
     });
-    holder.remove();
     if (!paths.length) throw new Error("no paths");
-    return {
-      vb: vb,
-      tile: rect && { fill: rect.getAttribute("fill"), rx: +(rect.getAttribute("rx") || 0) },
-      paths: paths,
+    var icon = { vb: vb, paths: paths, tile: null };
+    // Colours for the current colour scheme; call again when it changes.
+    icon.read = function () {
+      var cs = rect && getComputedStyle(rect);
+      icon.tile = cs && cs.display !== "none" && cs.fill !== "none"
+        ? { fill: cs.fill, rx: +(rect.getAttribute("rx") || 0) }
+        : null;
+      paths.forEach(function (s) {
+        var c = getComputedStyle(s.el);
+        s.fill = c.fill;
+        s.stroke = c.stroke && c.stroke !== "none" ? c.stroke : null;
+        s.width = parseFloat(c.strokeWidth) || 1;
+      });
     };
+    icon.read();
+    return icon;
   }
 
   function paint(ctx, icon, p) {
@@ -207,6 +218,16 @@
     };
     document.addEventListener("visibilitychange", update);
     if (reduce.addEventListener) reduce.addEventListener("change", update);
+    // The tab strip follows the browser's light/dark setting, as prefers-color-scheme does: re-read the colours.
+    var scheme = matchMedia("(prefers-color-scheme: dark)");
+    if (scheme.addEventListener) {
+      scheme.addEventListener("change", function () {
+        icon.read();
+        paint(ctx, icon, FULL);
+        full = canvas.toDataURL("image/png");
+        if (!timer) live.href = full;
+      });
+    }
     new MutationObserver(update).observe(root, { attributes: true, attributeFilter: ["data-motion"] });
     update();
   }

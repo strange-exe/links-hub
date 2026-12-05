@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect width="120" height="120" rx="30" fill="#0c0d0f"/>
-  <g fill="none" stroke="#86a2ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="translate(-1 10)">
+  <!-- Chrome, Edge and Firefox apply these rules to a favicon: no tile, and a mark that reads on the tab strip.
+       Safari ignores them (WebKit bug 309949) and keeps the dark tile, which holds on light and dark strips. -->
+  <style>
+    @media (prefers-color-scheme: light) { .tile { display: none } .mark { stroke: #2f54eb } }
+    @media (prefers-color-scheme: dark) { .tile { display: none } }
+  </style>
+  <rect class="tile" width="120" height="120" rx="30" fill="#0c0d0f"/>
+  <g class="mark" fill="none" stroke="#86a2ff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="translate(-1 10)">
     <path d="M14 78 L30 24 H38 L54 78 M21 60 H47"/>
     <path d="M99.2 35.9 A25 25 0 1 0 105 52 H87"/>
   </g>

@@ -37,3 +37,17 @@ test("the erase starts at 5.6 s, ends at 6.6 s, then a blank beat until the loop
   near(phase(7000).draw, 0); // wraps
   near(phase(7800).draw, 0.5);
 });
+
+// No black background in Chrome, Edge and Firefox, but Safari ignores prefers-color-scheme in favicons (WebKit bug
+// 309949): the tile must be hidden only inside the two scheme rules, so Safari still draws the tile behind the mark.
+test("app/icon.svg drops its tile only inside the light and dark scheme rules", async () => {
+  const { readFileSync } = await import("node:fs");
+  const svg = readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8");
+  assert.match(svg, /<rect class="tile"[^>]*fill="#0c0d0f"/);
+  const css = svg.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const outside = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+  assert.doesNotMatch(outside, /tile/, "the tile is hidden outside a scheme rule");
+  for (const scheme of ["light", "dark"]) {
+    assert.match(css, new RegExp(`@media \\(prefers-color-scheme: ${scheme}\\) \\{[^@]*\\.tile \\{ display: none \\}`));
+  }
+});

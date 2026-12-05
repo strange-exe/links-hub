@@ -1699,6 +1699,46 @@ test("tab icon: switches the static icons off without removing them, and survive
   expect(errors).toEqual([]);
 });
 
+// The owner asked for no black background (2026-12-05): app/icon.svg drops its tile under either prefers-color-scheme
+// (Safari ignores those rules and keeps the tile) and picks a mark colour for the strip; the frames follow it.
+test("tab icon: no tile, and the mark colour follows the light/dark scheme, live", async ({ page }) => {
+  await openIn(page, { colorScheme: "light", reducedMotion: "no-preference" });
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "looping");
+  // A hidden tab shows the fully drawn rest frame, so the pixels can be read without racing the loop.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "still");
+  const pixels = () =>
+    page.evaluate(async () => {
+      const img = new Image();
+      img.src = (document.getElementById("tab-icon-live") as HTMLLinkElement).href;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const x = c.getContext("2d")!;
+      x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, 64, 64).data;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 250) continue; // the mark's solid pixels only
+        sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++;
+      }
+      return { corners: [d[3], d[63 * 4 + 3], d[63 * 64 * 4 + 3], d[(64 * 64 - 1) * 4 + 3]], mark: sum.map((v) => Math.round(v / n)), n };
+    });
+  const near = (rgb: number[], hex: string) =>
+    rgb.every((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) <= 6);
+  const light = await pixels();
+  expect(light.corners).toEqual([0, 0, 0, 0]);
+  expect(light.n).toBeGreaterThan(150);
+  expect(near(light.mark, "#2f54eb"), `light mark ${light.mark}`).toBe(true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => near((await pixels()).mark, "#86a2ff")).toBe(true);
+  expect((await pixels()).corners).toEqual([0, 0, 0, 0]);
+});
+
 test("tab icon: reduced motion keeps the static icons and no loop", async ({ page }) => {
   await openIn(page, { reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-tab-icon", "off");

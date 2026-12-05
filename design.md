@@ -315,3 +315,9 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   hidden tab and under Pause, and leaves Next's icon links in place with their rel switched off (removing them
   crashed the client-side Back to links). Safari ignores scripted favicons and keeps the static icon. The same
   file ships on abhinesh.codes.
+- 2026-12-05: No black background on the tab icon (owner: "get rid of the black background on the icons"). No single
+  mark colour reaches 3:1 on both light and dark tab strips (best about 2.7:1), so `app/icon.svg` keeps the tile by
+  default and hides it inside its light and dark `prefers-color-scheme` rules, with a `#2f54eb` mark on light strips
+  and `#86a2ff` on dark ones. Chrome, Edge and Firefox apply the rules; Safari ignores them and keeps the tile. The
+  animated frames read the same resolved colours. `favicon.ico` and `apple-icon.png` keep the tile (fallbacks; iOS
+  needs an opaque square).
