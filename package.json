@@ -37,6 +37,7 @@
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
     "qrcode": "1.5.4",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wrangler": "4.171.0"
   }
 }
