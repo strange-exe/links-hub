@@ -9,7 +9,9 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const OUT = path.resolve("out");
-const RESUME_ORIGIN = "https://abhinesh.codes"; // the viewer fetches resume.pdf from the portfolio (CORS *)
+// The viewer fetches resume.pdf from the portfolio (CORS *). Not the apex abhinesh.codes: it is a separate hub
+// whose redirects to the portfolio carry no CORS header.
+const RESUME_ORIGIN = "https://portfolio.abhinesh.codes";
 // Cloudflare Web Analytics injects its beacon into every page at the edge (it never appears in out/). The live URL is
 // /beacon.min.js/<version>, so the exact file and the "beacon.min.js/" path prefix are both allowed; the beacon
 // reports to /cdn-cgi/rum on this origin, which connect-src 'self' already covers.

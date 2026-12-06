@@ -221,7 +221,8 @@ test("featured project shows the stack line only for two or more items", async (
   await expect(page.locator(".feat .feat-stack")).toHaveCount(featured.stack.length > 1 ? 1 : 0);
 });
 
-// R2: two link columns switch on the width of the column holding them (container query), so no handle is clipped.
+// R2: two link columns switch on the width of the column holding them (container query), and a handle too long for
+// its row wraps under the name (.link flex-wrap), so no handle is clipped.
 for (const width of [720, 768, 900, 1023, 1024, 1099, 1100, 1280, 1440])
   test(`link handles are never clipped at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -437,6 +438,16 @@ test("content: https links, valid Person JSON-LD, decorative canvases hidden fro
   const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
   expect(ld["@type"]).toBe("Person");
   expect(ld.sameAs).toHaveLength(6);
+  // The portfolio moved to its own subdomain; the apex abhinesh.codes is now a separate hub, so nothing links there.
+  const PORTFOLIO = "https://portfolio.abhinesh.codes";
+  expect(ld.sameAs).toContain(PORTFOLIO);
+  const pf = page.locator("#links a.link").filter({ hasText: "Portfolio" });
+  await expect(pf).toHaveAttribute("href", PORTFOLIO);
+  await expect(pf.locator(".handle")).toHaveText("portfolio.abhinesh.codes");
+  const more = page.locator(".foot .fine a");
+  await expect(more).toHaveAttribute("href", PORTFOLIO);
+  await expect(more).toHaveText("portfolio.abhinesh.codes");
+  for (const h of hrefs) expect(h, h).not.toMatch(/^https:\/\/abhinesh\.codes(\/|$)/);
   await expect(field(page)).toHaveAttribute("aria-hidden", "true");
 });
 
@@ -1304,7 +1315,7 @@ test("theme-color follows a manual colour mode, and System restores the media me
 // their own media queries, so a manual mode must be re-applied after every route change, not only at first paint.
 test("theme-color keeps a manual mode across a client-side navigation (Back to links)", async ({ page }) => {
   const fixture = readFileSync(path.resolve("e2e/fixtures/resume-fixture.pdf"));
-  await page.route("https://abhinesh.codes/resume.pdf", (route) =>
+  await page.route("https://portfolio.abhinesh.codes/resume.pdf", (route) =>
     route.fulfill({ status: 200, body: fixture, headers: { "content-type": "application/pdf", "access-control-allow-origin": "*" } }),
   );
   const effective = () =>

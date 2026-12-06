@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { fetchProjects, toFeatured } from "./sync-portfolio.mjs";
+import { SOURCE, fetchProjects, toFeatured } from "./sync-portfolio.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 // A fake fetch serving `bodies` in turn (the last one repeats), recording the URLs asked for.
@@ -16,6 +16,14 @@ const server = (bodies) => {
   return { impl, urls };
 };
 const noSleep = async () => {};
+
+// The apex abhinesh.codes is now a separate hub that 301-redirects old portfolio paths: read the portfolio directly.
+test("reads projects.json from portfolio.abhinesh.codes, not the redirecting apex", async () => {
+  assert.equal(SOURCE, "https://portfolio.abhinesh.codes/projects.json");
+  const s = server(["[]"]);
+  await fetchProjects({ fetchImpl: s.impl, sleep: noSleep });
+  assert.deepEqual(s.urls, ["https://portfolio.abhinesh.codes/projects.json"]);
+});
 
 test("without an expected hash, fetches once", async () => {
   const s = server(['[{"a":1}]']);

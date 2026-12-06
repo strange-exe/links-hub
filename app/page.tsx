@@ -94,7 +94,11 @@ export default function Page() {
 
         <footer className="foot">
           <p className="fine">
-            © {new Date().getFullYear()} {profile.name}. More work at <a href={profile.portfolio}>abhinesh.codes</a>
+            © {new Date().getFullYear()} {profile.name}. More work at{" "}
+            {/* <wbr>: at 200% text on a 320 px phone the host is wider than the column; it may break after the dot. */}
+            <a href={profile.portfolio}>
+              portfolio.<wbr />abhinesh.codes
+            </a>
           </p>
           <FooterTools />
           <CommandPalette />

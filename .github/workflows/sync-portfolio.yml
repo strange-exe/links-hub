@@ -1,6 +1,6 @@
 # Keeps the featured card in step with the portfolio. Every hour this copies the first pinned project from
-# abhinesh.codes/projects.json into lib/featured.json; when it changed, it checks the build and commits, and that
-# push makes Cloudflare Workers Builds redeploy. Pick the project at abhinesh.codes/pick/.
+# portfolio.abhinesh.codes/projects.json into lib/featured.json; when it changed, it checks the build and commits,
+# and that push makes Cloudflare Workers Builds redeploy. Pick the project at portfolio.abhinesh.codes/pick/.
 # A push made with GITHUB_TOKEN doesn't start other workflows, so this starts CI itself (workflow_dispatch is the
 # exception): https://docs.github.com/en/actions/concepts/security/github_token
 name: Sync portfolio
@@ -59,7 +59,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add lib/featured.json
-          git commit -m "chore: sync featured project from abhinesh.codes"
+          git commit -m "chore: sync featured project from portfolio.abhinesh.codes"
           for attempt in 1 2 3; do
             git pull --rebase origin main && git push && exit 0
             echo "Push attempt $attempt failed, retrying"

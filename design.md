@@ -5,7 +5,7 @@
 - **What:** a link-in-bio hub for Abhinesh Gangwar, at `links.abhinesh.codes`.
 - **Audience:** recruiters and hiring engineers first, peers second.
 - **Primary job:** get a recruiter to the resume (or an email) in one tap; then GitHub, LinkedIn, the portfolio.
-- **Feeling:** exact, calm, a little technical. It must read as the same person as abhinesh.codes (Geist, JetBrains
+- **Feeling:** exact, calm, a little technical. It must read as the same person as the portfolio (Geist, JetBrains
   Mono, one blue).
 - **Constraints:** static export, mobile-first, WCAG 2.2 AA, initial JS within ~200 KB gzip.
 
@@ -271,7 +271,7 @@ linear (`--ease-out`, `--ease-in`, `--ease-spring`; the resume skeleton's shimme
 Untouched by Converged except the shared tokens: `--hair` became `--rule`, `--surface` became `--bg`, `--raised`
 became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
 
-- PDF.js 6.4 renders the live `https://abhinesh.codes/resume.pdf` (CORS `*`) into canvases inside a custom viewer,
+- PDF.js 6.4 renders the live `https://portfolio.abhinesh.codes/resume.pdf` (CORS `*`) into canvases inside a custom viewer,
   lazy-loaded on that route only (library ~135 KB gzip, worker ~376 KB gzip).
 - **Chrome:** a toolbar with a "Links" back button, the title "Resume" with the file name in muted mono, a
   sentence-case readout ("Page 1 of 2"), a zoom group, and a solid Download button (`--cta`).
@@ -314,7 +314,7 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   erase 1 s, a blank beat) as PNG frames at 15 fps. It is off under reduced motion, still (fully drawn) in a
   hidden tab and under Pause, and leaves Next's icon links in place with their rel switched off (removing them
   crashed the client-side Back to links). Safari ignores scripted favicons and keeps the static icon. The same
-  file ships on abhinesh.codes.
+  file ships on the portfolio.
 - 2026-12-05: No black background on the tab icon (owner: "get rid of the black background on the icons"). No single
   mark colour reaches 3:1 on both light and dark tab strips (best about 2.7:1), so `app/icon.svg` keeps the tile by
   default and hides it inside its light and dark `prefers-color-scheme` rules, with a `#2f54eb` mark on light strips
@@ -326,3 +326,9 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   same `Monogram.tsx` clock guard, the same `ag-loop` keyframes and timing (draw 1.6 s, hold, erase 1 s, beat; 7 s), and
   the same tests. Off under reduced motion, fully drawn on a stalled clock, and stopped fully drawn by Pause, which
   now pauses the roles, the monogram and the tab icon together.
+- 2026-12-06: The portfolio moved to `portfolio.abhinesh.codes`; the apex `abhinesh.codes` became a separate hub that
+  301-redirects old portfolio paths with no CORS header, which broke the viewer's cross-origin fetch. The resume, the
+  CSP `connect-src`, the featured-project sync and the Portfolio and footer links now use the subdomain directly.
+  The longer handle (173 px) didn't fit a 230 px desktop link column, so a link row may now wrap its handle under the
+  name (still right-aligned, row still 48 px) rather than clip it; the footer host may break after `portfolio.` at
+  200% text on 320 px.

@@ -14,7 +14,7 @@ host can serve it.
   seed. The caption's numbers are computed (the first run's at build time). Reduced motion draws the trained end state
   with no animation.
 - A rotating line of the owner's own phrases under the role, with its own Pause control (WCAG 2.2.2); the choice is saved
-- Custom resume viewer at `/resume/`: PDF.js renders the live PDF from abhinesh.codes, with a page counter, zoom
+- Custom resume viewer at `/resume/`: PDF.js renders the live PDF from portfolio.abhinesh.codes, with a page counter, zoom
   (buttons, plus `-` `+` `0` while the document has focus), a real download, and loading and error states. PDF.js loads only on that page.
 - Command menu (Ctrl/Cmd+K or the footer's Commands button): an accessible dialog with a searchable list of every
   link and action
@@ -27,11 +27,13 @@ host can serve it.
 All text and links live in [`lib/profile.ts`](lib/profile.ts). Design tokens and decisions are in [`design.md`](design.md).
 
 Two things follow the portfolio instead, so they never need editing here:
-- **Featured project:** the first project pinned on abhinesh.codes (choose it at `abhinesh.codes/pick/`).
+- **Featured project:** the first project pinned on portfolio.abhinesh.codes (choose it at
+  `portfolio.abhinesh.codes/pick/`).
   [`sync-portfolio.yml`](.github/workflows/sync-portfolio.yml) copies it into [`lib/featured.json`](lib/featured.json)
   every hour and commits when it changed, which redeploys the site. Run it now from the Actions tab
   (Sync portfolio, Run workflow), or locally with `npm run sync`.
-- **Resume:** the viewer loads `abhinesh.codes/resume.pdf`, which the portfolio's build prints.
+- **Resume:** the viewer loads `portfolio.abhinesh.codes/resume.pdf`, which the portfolio's build prints. (The apex
+  `abhinesh.codes` is a separate hub; its redirects carry no CORS header, so the viewer can't load the PDF through it.)
 
 ## Scripts
 

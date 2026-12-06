@@ -28,7 +28,7 @@ test("safeHref keeps https, http and mailto only", () => {
 
 test("linkLabel names a link from its URL", () => {
   assert.equal(linkLabel("https://www.linkedin.com/in/someone/"), "linkedin.com/in/someone");
-  assert.equal(linkLabel("https://abhinesh.codes/"), "abhinesh.codes");
+  assert.equal(linkLabel("https://portfolio.abhinesh.codes/"), "portfolio.abhinesh.codes");
   assert.equal(linkLabel("mailto:me@example.com"), "me@example.com");
 });
 

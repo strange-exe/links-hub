@@ -6,7 +6,7 @@ import { THEME_COLORS, THEME_MEDIA } from "@/lib/prefs";
 import { SITE_URL, groups, profile } from "@/lib/profile";
 import "./globals.css";
 
-// Display/body: Geist. Labels: JetBrains Mono, the same mono abhinesh.codes uses.
+// Display/body: Geist. Labels: JetBrains Mono, the same mono the portfolio uses.
 // Calling the loaders self-hosts and preloads the fonts and emits their @font-face rules. globals.css names the
 // families directly ("Geist", "JetBrains Mono") with its own fallbacks: next/font's automatic fallback is Arial for
 // both, sized by average letter width, which left the mono labels up to 23% wider than JetBrains Mono (Copy email
@@ -98,7 +98,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: fallbackFontsScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(personLd) }} />
         {/* Animated tab icon (the monogram's 7 s draw loop); a same-origin file, so script-src 'self' covers it.
-            The identical file ships on abhinesh.codes; scripts/tab-icon.test.mjs checks its timing. */}
+            The identical file ships on the portfolio; scripts/tab-icon.test.mjs checks its timing. */}
         <script src="/tab-icon.js" defer />
       </head>
       <body>

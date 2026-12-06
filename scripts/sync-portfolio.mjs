@@ -1,14 +1,15 @@
 // Copies the featured project from the portfolio into lib/featured.json.
-// The portfolio (abhinesh.codes, repo strange-exe.github.io) decides what's pinned: its build writes projects.json,
-// and the first pinned project there is the one this page features. The file is committed, so `npm run build`
-// never needs the network; .github/workflows/sync-portfolio.yml runs this on a schedule and commits changes.
+// The portfolio (portfolio.abhinesh.codes, repo strange-exe.github.io) decides what's pinned: its build writes
+// projects.json, and the first pinned project there is the one this page features. The file is committed, so
+// `npm run build` never needs the network; .github/workflows/sync-portfolio.yml runs this on a schedule and commits changes.
 // Usage: node scripts/sync-portfolio.mjs [--check]   (--check: exit 1 if the file is out of date, write nothing)
 //        EXPECT_SHA256=<hex> node scripts/sync-portfolio.mjs   (wait until the live projects.json has this hash)
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-export const SOURCE = "https://abhinesh.codes/projects.json";
+// Fetched from the portfolio's own host: the apex abhinesh.codes is a separate hub that only redirects here.
+export const SOURCE = "https://portfolio.abhinesh.codes/projects.json";
 const OUT = new URL("../lib/featured.json", import.meta.url);
 
 const httpsUrl = (value) => {

@@ -3,8 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// The live resume lives on abhinesh.codes; tests serve a two-page fixture instead so they never hit the network.
-const PDF_URL = "https://abhinesh.codes/resume.pdf";
+// The live resume lives on the portfolio (portfolio.abhinesh.codes); tests serve a two-page fixture instead so
+// they never hit the network.
+const PDF_URL = "https://portfolio.abhinesh.codes/resume.pdf";
 // Playwright runs from the project root (where playwright.config.ts lives). Both files come from
 // scripts/gen-fixture-pdf.mjs: the two-page fixture has an https and a mailto link on page 1; the one-page hostile
 // fixture has one https link next to javascript:, data:, ftp: and tel: links, plus a malformed-escape mailto.

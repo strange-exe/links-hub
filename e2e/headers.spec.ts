@@ -24,6 +24,8 @@ test("security headers are served on every page", async ({ request }) => {
     expect(h["content-security-policy"], url).toMatch(/script-src 'self'[^;]*( 'sha256-[A-Za-z0-9+/=]+')+;/);
     // Cloudflare injects its analytics beacon at the edge as /beacon.min.js/<version>: the prefix must be allowed.
     expect(h["content-security-policy"], url).toContain("https://static.cloudflareinsights.com/beacon.min.js/ ");
+    // The viewer fetches resume.pdf from the portfolio subdomain; the apex only redirects (no CORS), so it isn't allowed.
+    expect(h["content-security-policy"], url).toContain("; connect-src 'self' https://portfolio.abhinesh.codes;");
     expect(h["x-content-type-options"], url).toBe("nosniff");
     expect(h["referrer-policy"], url).toBe("strict-origin-when-cross-origin");
   }
@@ -52,7 +54,7 @@ test("home page runs with zero CSP violations (theme toggle, copy, QR included)"
 
 test("resume viewer (pdf.js + worker) runs with zero CSP violations", async ({ page }) => {
   await recordViolations(page);
-  await page.route("https://abhinesh.codes/resume.pdf", (route) =>
+  await page.route("https://portfolio.abhinesh.codes/resume.pdf", (route) =>
     route.fulfill({ body: fixture, headers: { "content-type": "application/pdf", "access-control-allow-origin": "*" } }),
   );
   await page.goto("/resume/");

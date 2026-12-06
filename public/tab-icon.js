@@ -1,4 +1,4 @@
-// Animated AG tab icon. The same file ships on abhinesh.codes and links.abhinesh.codes.
+// Animated AG tab icon. The same file ships on portfolio.abhinesh.codes and links.abhinesh.codes.
 //
 // It reads the page's own static SVG icon (<link rel="icon" type="image/svg+xml">) and animates what is in it, on the
 // 7 s loop the links page's monogram used: strokes draw in over 1.6 s, hold, erase over 1 s, a blank beat, redraw.

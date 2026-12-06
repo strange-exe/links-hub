@@ -362,7 +362,8 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
 .fig .result { font-variant-numeric: tabular-nums; }
 
 /* ---------- links and project ---------- */
-/* Two link columns only when the column holding them has room for every handle (a container query, R2). */
+/* Two link columns only when the column holding them is wide enough (a container query, R2); a handle still too long
+   for its row wraps under the name (.link below), so none is ever clipped. */
 .more { container: more / inline-size; }
 #links { display: grid; gap: 24px 32px; grid-template-columns: minmax(0, 1fr); }
 @container more (min-width: 26rem) { #links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -371,7 +372,9 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
 .links li { border-bottom: 1px solid var(--rule); }
 .link {
   min-height: 48px;
-  display: flex; align-items: center; gap: 12px;
+  /* A handle too long for the row (portfolio.abhinesh.codes in a 230 px desktop column) wraps under the name, still
+     right-aligned, instead of being cut off; the row keeps its 48 px. */
+  display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 12px;
   text-decoration: none; font-weight: 500;
   transition: color 0.2s var(--ease-out);
 }
