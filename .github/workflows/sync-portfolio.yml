@@ -7,11 +7,10 @@
 # exception): https://docs.github.com/en/actions/concepts/security/github_token
 name: Sync portfolio
 
-# The portfolio's build sends `portfolio-updated` right after it commits a new projects.json, with that file's
-# sha256; the sync then waits for Pages to serve it (site.json ships in the same deploy). The portfolio sends no
-# dispatch when only site.json changed (a pull request merged), so the schedule picks that up. It is also the
-# fallback for dispatches: GitHub drops many scheduled
-# runs (in practice every ~7 h, not hourly). https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event
+# The portfolio's build sends `portfolio-updated` right after it commits a new projects.json or site.json, with both
+# files' sha256; the sync then waits until Pages serves both. Each file needs its own hash: when only site.json
+# changed (a pull request merged), projects.json's hash already matches the old deploy. The schedule is the
+# fallback for dispatches: GitHub drops many scheduled runs (in practice every ~7 h, not hourly). https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event
 on:
   repository_dispatch:
     types: [portfolio-updated]
@@ -30,7 +29,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # up to 12 min waiting for Pages, then install + build
+    timeout-minutes: 35 # up to 12 min waiting for each file on Pages, then install + build
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,11 +37,12 @@ jobs:
           node-version: lts/*
           cache: npm
 
-      # Payload goes in through env, never ${{ }} inside the script; the script accepts only a 64-char hex hash.
+      # Payload goes in through env, never ${{ }} inside the script; the script accepts only 64-char hex hashes.
       - name: Copy the featured project and the stats
         id: sync
         env:
           EXPECT_SHA256: ${{ github.event.client_payload.projects_sha256 }}
+          EXPECT_SITE_SHA256: ${{ github.event.client_payload.site_sha256 }}
         run: |
           node scripts/sync-portfolio.mjs
           if git diff --quiet -- lib/featured.json lib/stats.json; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi

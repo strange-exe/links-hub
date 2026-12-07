@@ -115,6 +115,70 @@ test("reads site.json from portfolio.abhinesh.codes, cache-busted with the proje
   await assert.rejects(fetchSite({ fetchImpl: async () => new Response("no", { status: 404 }) }), /site\.json: HTTP 404/);
 });
 
+// A portfolio build that changes only site.json (a pull request merged, a demo went down) leaves projects.json's hash
+// as it was, so that hash matches the old live file at once: site.json needs its own hash to wait on.
+test("with site.json's own hash, waits until the live site.json matches it, cache-busted with that hash", async () => {
+  const old = site({ ...counts, demosUp: 26 });
+  const fresh = site({ ...counts, demosUp: 25 });
+  const s = server([old, old, fresh]);
+  const got = await fetchSite({ expect: sha("projects"), expectSite: sha(fresh), fetchImpl: s.impl, sleep: noSleep });
+  assert.equal(got.stats.demosUp, 25);
+  assert.equal(s.urls.length, 3);
+  assert.ok(s.urls.every((u) => u === `${SITE_SOURCE}?v=${sha(fresh)}`), s.urls.join());
+});
+
+test("gives up on site.json after the last try, and rejects a site hash that isn't 64 hex characters", async () => {
+  const s = server([site(counts)]);
+  await assert.rejects(fetchSite({ expectSite: sha("x"), tries: 3, fetchImpl: s.impl, sleep: noSleep }), /site\.json \w{12} still not deployed after 3 tries/);
+  assert.equal(s.urls.length, 3);
+  const none = server([site(counts)]);
+  await assert.rejects(fetchSite({ expectSite: "abc;rm -rf", fetchImpl: none.impl, sleep: noSleep }), /not a sha256/);
+  assert.equal(none.urls.length, 0);
+});
+
+test("sync waits for the dispatched site.json even when projects.json did not change", async () => {
+  const fresh = site({ ...counts, demosUp: 25 });
+  const bodies = [site(counts), fresh];
+  let siteCalls = 0;
+  const written = {};
+  await sync({
+    expect: sha(JSON.stringify([revlens])),
+    expectSite: sha(fresh),
+    sleep: noSleep,
+    fetchImpl: async (url) => new Response(String(url).includes("site.json") ? bodies[Math.min(siteCalls++, 1)] : JSON.stringify([revlens])),
+    readText: async (name) => ({ "featured.json": featuredText, "stats.json": countsText })[name] ?? "",
+    writeText: async (name, text) => { written[name] = text; },
+    log: () => {},
+    warn: () => {},
+  });
+  assert.equal(siteCalls, 2);
+  assert.deepEqual(Object.keys(written), ["stats.json"]);
+  assert.equal(JSON.parse(written["stats.json"]).demosUp, 25);
+});
+
+// Unreachable is not the same as stale: a site.json that never reaches the dispatched hash, or a malformed hash, must
+// fail the run (red in Actions), not pass as a quiet warning that looks like the stale-sync bug.
+test("sync fails when the dispatched site.json never deploys, or its hash is malformed, and writes nothing", async () => {
+  for (const [expectSite, pattern] of [[sha("never"), /still not deployed/], ["abc;rm -rf", /not a sha256/]]) {
+    const written = {};
+    let fetched = 0;
+    await assert.rejects(
+      sync({
+        expectSite,
+        sleep: noSleep,
+        fetchImpl: async (url) => { fetched++; return new Response(String(url).includes("site.json") ? site(counts) : JSON.stringify([revlens])); },
+        readText: async () => "",
+        writeText: async (name, text) => { written[name] = text; },
+        log: () => {},
+        warn: () => {},
+      }),
+      pattern,
+    );
+    assert.deepEqual(written, {});
+    if (expectSite.length !== 64) assert.equal(fetched, 0, "a malformed hash is refused before any fetch");
+  }
+});
+
 test("toStats copies the six counts and leaves lastPush behind; null when site.json has no stats yet", () => {
   assert.deepEqual(toStats(JSON.parse(site({ ...counts, lastPush }))), counts);
   assert.equal(toStats(JSON.parse(site(undefined))), null);

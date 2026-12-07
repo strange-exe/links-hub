@@ -7,6 +7,7 @@
 // schedule and commits changes.
 // Usage: node scripts/sync-portfolio.mjs [--check]   (--check: exit 1 if a file is out of date, write nothing)
 //        EXPECT_SHA256=<hex> node scripts/sync-portfolio.mjs   (wait until the live projects.json has this hash)
+//        EXPECT_SITE_SHA256=<hex> ...                          (and the live site.json has this one)
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -79,14 +80,24 @@ export async function fetchProjects({ expect, tries = 24, delayMs = 30_000, fetc
 }
 
 /**
- * Reads site.json. It is written by the same portfolio build and deployed with projects.json, so once fetchProjects
- * has seen the expected projects.json, the same hash in the query string gets this file's fresh copy past the CDN.
+ * Reads site.json. With `expectSite` (the sha256 of the site.json the portfolio just committed), retries until the
+ * live file has that hash, like fetchProjects: a build that changes only site.json leaves projects.json's hash as it
+ * was, so that hash alone can't tell a fresh site.json from the old one. Without it, the projects hash (when there is
+ * one) still gives the request its own cache entry.
  */
-export async function fetchSite({ expect, fetchImpl = fetch } = {}) {
-  const url = expect ? `${SITE_SOURCE}?v=${expect}` : SITE_SOURCE;
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
-  if (!res.ok) throw new Error(`${SITE_SOURCE}: HTTP ${res.status}`);
-  return JSON.parse(await res.text());
+export async function fetchSite({ expect, expectSite, tries = 24, delayMs = 30_000, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  if (expectSite !== undefined && !/^[0-9a-f]{64}$/.test(expectSite)) throw new Error("expected site.json hash is not a sha256 hex string");
+  const v = expectSite ?? expect;
+  const url = v ? `${SITE_SOURCE}?v=${v}` : SITE_SOURCE;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+    if (!res.ok) throw new Error(`${SITE_SOURCE}: HTTP ${res.status}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (!expectSite || createHash("sha256").update(bytes).digest("hex") === expectSite) return JSON.parse(bytes.toString("utf8"));
+    if (attempt >= tries) throw Object.assign(new Error(`site.json ${expectSite.slice(0, 12)} still not deployed after ${tries} tries`), { stale: true });
+    console.log(`site.json not deployed yet (try ${attempt}/${tries}); waiting`);
+    await sleep(delayMs);
+  }
 }
 
 /** The six counts from site.json's "stats" (validated by lib/proof.ts, which throws on a malformed block), or null
@@ -109,6 +120,7 @@ export function statsFile(site, current) {
  */
 export async function sync({
   expect,
+  expectSite,
   check = false,
   fetchImpl = fetch,
   sleep,
@@ -117,18 +129,22 @@ export async function sync({
   log = console.log,
   warn = console.warn,
 } = {}) {
+  // Checked before anything is fetched: a malformed hash from the dispatch fails the run instead of being swallowed
+  // below as an unreachable site.json.
+  if (expectSite !== undefined && !/^[0-9a-f]{64}$/.test(expectSite)) throw new Error("expected site.json hash is not a sha256 hex string");
   const projects = await fetchProjects({ expect, fetchImpl, ...(sleep ? { sleep } : {}) });
   const featured = JSON.stringify(toFeatured(projects), null, 2) + "\n";
   // A Windows checkout with core.autocrlf has CRLF files; the content, not the line endings, decides "changed".
   const read = async (name) => (await readText(name)).replace(/\r\n/g, "\n");
   const currentStats = await read("stats.json");
   // An unreachable site.json (HTTP error, timeout, network) must not hold back the featured card: keep the current
-  // stats and warn. A feed that arrives but is malformed (bad JSON, bad counts) still stops the whole sync.
+  // stats and warn. A feed that arrives but is malformed (bad JSON, bad counts), or never reaches the dispatched
+  // hash (stale), still stops the whole sync, so the run goes red; the hourly schedule then retries.
   let site;
   try {
-    site = await fetchSite({ expect, fetchImpl });
+    site = await fetchSite({ expect, expectSite, fetchImpl, ...(sleep ? { sleep } : {}) });
   } catch (err) {
-    if (err instanceof SyntaxError) throw err;
+    if (err instanceof SyntaxError || err.stale) throw err;
     site = undefined;
     warn(`warning: site.json could not be fetched (${err.message}); lib/stats.json left unchanged`);
   }
@@ -157,7 +173,10 @@ export async function sync({
 }
 
 async function main() {
-  const { outOfDate } = await sync({ expect: process.env.EXPECT_SHA256 || undefined, check: process.argv.includes("--check") });
+  const { outOfDate } = await sync({
+    expect: process.env.EXPECT_SHA256 || undefined,
+    expectSite: process.env.EXPECT_SITE_SHA256 || undefined,
+    check: process.argv.includes("--check") });
   if (outOfDate.length) process.exitCode = 1;
 }
 
