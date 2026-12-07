@@ -1,12 +1,16 @@
-# Keeps the featured card in step with the portfolio. Every hour this copies the first pinned project from
-# portfolio.abhinesh.codes/projects.json into lib/featured.json; when it changed, it checks the build and commits,
-# and that push makes Cloudflare Workers Builds redeploy. Pick the project at portfolio.abhinesh.codes/pick/.
+# Keeps the featured card and the proof sentence in step with the portfolio. Every hour this copies the first pinned
+# project from portfolio.abhinesh.codes/projects.json into lib/featured.json, and the counts in site.json's "stats"
+# into lib/stats.json (validated; while site.json has no "stats" the file is kept and the log shows a warning). When
+# either changed, it checks the build and commits, and that push makes Cloudflare Workers Builds redeploy. Pick the
+# project at portfolio.abhinesh.codes/pick/.
 # A push made with GITHUB_TOKEN doesn't start other workflows, so this starts CI itself (workflow_dispatch is the
 # exception): https://docs.github.com/en/actions/concepts/security/github_token
 name: Sync portfolio
 
 # The portfolio's build sends `portfolio-updated` right after it commits a new projects.json, with that file's
-# sha256; the sync then waits for Pages to serve it. The schedule is the fallback: GitHub drops many scheduled
+# sha256; the sync then waits for Pages to serve it (site.json ships in the same deploy). The portfolio sends no
+# dispatch when only site.json changed (a pull request merged), so the schedule picks that up. It is also the
+# fallback for dispatches: GitHub drops many scheduled
 # runs (in practice every ~7 h, not hourly). https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event
 on:
   repository_dispatch:
@@ -16,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # commit lib/featured.json
+  contents: write # commit lib/featured.json and lib/stats.json
   actions: write # start ci.yml
 
 concurrency:
@@ -35,13 +39,13 @@ jobs:
           cache: npm
 
       # Payload goes in through env, never ${{ }} inside the script; the script accepts only a 64-char hex hash.
-      - name: Copy the featured project
+      - name: Copy the featured project and the stats
         id: sync
         env:
           EXPECT_SHA256: ${{ github.event.client_payload.projects_sha256 }}
         run: |
           node scripts/sync-portfolio.mjs
-          if git diff --quiet -- lib/featured.json; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          if git diff --quiet -- lib/featured.json lib/stats.json; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
 
       # Only ship a change that builds: Cloudflare would otherwise deploy whatever lands on main.
       - name: Check the build
@@ -58,8 +62,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add lib/featured.json
-          git commit -m "chore: sync featured project from portfolio.abhinesh.codes"
+          git add lib/featured.json lib/stats.json
+          git commit -m "chore: sync featured project and stats from portfolio.abhinesh.codes"
           for attempt in 1 2 3; do
             git pull --rebase origin main && git push && exit 0
             echo "Push attempt $attempt failed, retrying"

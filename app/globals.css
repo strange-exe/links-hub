@@ -232,6 +232,17 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
   font: 400 var(--fs-sm)/1.4 var(--font-code);
   text-wrap: balance;
 }
+/* The proof sentence (lib/proof.ts): the status line's quieter footnote, a step smaller, in the footer's type. Its
+   links keep the muted colour with an underline (never colour alone) and take the accent on hover like the link rows.
+   Inline text links, so WCAG 2.5.8's inline exception covers their height. */
+.proof {
+  margin: 4px 0 0; max-width: 100%;
+  color: var(--muted);
+  font: 400 var(--fs-xs)/1.6 var(--font-code);
+  text-wrap: pretty;
+}
+.proof a { transition: color 0.2s var(--ease-out); }
+.proof a:hover { color: var(--accent); }
 
 /* Rotating roles (components/RoleCycle.tsx): the phrases share one grid cell, so the line keeps the size of the
    longest and nothing moves when it changes. The leaving phrase eases in and up, the next eases out from below.

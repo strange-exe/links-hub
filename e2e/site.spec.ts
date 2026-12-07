@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { proofLine } from "../lib/proof";
 
 const viewports = [
   { name: "desktop", width: 1440, height: 900 },
@@ -403,6 +404,84 @@ test("skills are one sentence of real text under the project (the marquee is gon
 test("status: plain text, immediately", async ({ page }) => {
   await openIn(page, { reducedMotion: "no-preference" });
   await expect(page.locator(".status")).toHaveText("Open to SWE or ML internships");
+});
+
+// L1 (2026-12-07): one muted proof sentence under the status line, built from lib/stats.json (the portfolio's
+// site.json "stats", copied by scripts/sync-portfolio.mjs) through the page's own wording (lib/proof.ts), so the test
+// never types a number. Missing or malformed stats render nothing.
+const proof = proofLine(JSON.parse(readFileSync(path.resolve("lib/stats.json"), "utf8")));
+const proofParts = proof ? [proof.projects, proof.merged].filter((p) => p !== null) : [];
+
+test("proof sentence: real counts under the status line, linking to the portfolio's sections", async ({ page }) => {
+  await openIn(page, { reducedMotion: "reduce" });
+  if (!proof) {
+    await expect(page.locator(".proof")).toHaveCount(0);
+    return;
+  }
+  const line = page.locator(".proof");
+  await expect(line).toHaveText(proofParts.map((p) => `${p.text}.`).join(" "));
+  for (const part of proofParts) await expect(line.getByRole("link", { name: part.text, exact: true })).toHaveAttribute("href", part.href);
+  await expect(line.locator("a")).toHaveCount(proofParts.length);
+  // Between the status and the actions, in the DOM (so in focus order) and on screen.
+  const order = await line.evaluate((el) => ({
+    prev: el.previousElementSibling?.className,
+    next: el.nextElementSibling?.className,
+    tops: [el.previousElementSibling!, el, el.nextElementSibling!].map((e) => e.getBoundingClientRect().top),
+  }));
+  expect(order.prev).toBe("status");
+  expect(order.next).toBe("ctas");
+  expect([...order.tops].sort((a, b) => a - b)).toEqual(order.tops);
+  // Muted like the status, and the links carry an underline, not only a colour (WCAG 1.4.1).
+  const look = await line.evaluate((el) => {
+    const status = getComputedStyle(document.querySelector(".status")!);
+    return {
+      color: getComputedStyle(el).color,
+      statusColor: status.color,
+      links: [...el.querySelectorAll("a")].map((a) => ({ color: getComputedStyle(a).color, underline: getComputedStyle(a).textDecorationLine })),
+    };
+  });
+  expect(look.color).toBe(look.statusColor);
+  for (const l of look.links) {
+    expect(l.color).toBe(look.statusColor);
+    expect(l.underline).toContain("underline");
+  }
+});
+
+test("proof sentence is static HTML: there without JavaScript", async ({ browser, request }) => {
+  test.skip(!proof, "lib/stats.json holds no stats, so the page renders no sentence");
+  const html = await (await request.get("/")).text();
+  for (const part of proofParts) expect(html).toContain(`href="${part.href}"`);
+  const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const page = await noJs.newPage();
+  await page.goto("/");
+  await expect(page.locator(".proof")).toBeVisible();
+  await expect(page.locator(".proof")).toHaveText(proofParts.map((p) => `${p.text}.`).join(" "));
+  await noJs.close();
+});
+
+test("keyboard: the proof links take focus after Pause and before View resume, with a visible ring", async ({ page }, info) => {
+  test.skip(info.project.name === "webkit", "Safari's default Tab order skips links");
+  test.skip(!proof, "lib/stats.json holds no stats, so the page renders no sentence");
+  await page.goto("/");
+  await hydrated(page);
+  const order: string[] = [];
+  for (let i = 0; i < 8 && order.at(-1) !== "View resume"; i++) {
+    await page.keyboard.press("Tab");
+    order.push(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ""));
+    if (order.at(-1) === proofParts[0].text) {
+      const ring = await page.evaluate(() => {
+        const s = getComputedStyle(document.activeElement!);
+        return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+      });
+      expect(ring.style).toBe("solid");
+      expect(ring.width).toBeGreaterThanOrEqual(2);
+    }
+  }
+  const at = (name: string) => order.indexOf(name);
+  const pause = "Pause rotating roles"; // its text plus the screen-reader suffix
+  expect(at(pause), order.join(" | ")).toBeGreaterThan(-1);
+  for (const part of proofParts) expect(at(part.text), order.join(" | ")).toBeGreaterThan(at(pause));
+  expect(at("View resume")).toBeGreaterThan(at(proofParts.at(-1)!.text));
 });
 
 test("link rows take the accent on hover (name and handle)", async ({ page }) => {

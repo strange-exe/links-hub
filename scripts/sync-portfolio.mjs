@@ -1,16 +1,21 @@
-// Copies the featured project from the portfolio into lib/featured.json.
+// Copies the featured project and the proof sentence's counts from the portfolio into lib/featured.json and
+// lib/stats.json.
 // The portfolio (portfolio.abhinesh.codes, repo strange-exe.github.io) decides what's pinned: its build writes
-// projects.json, and the first pinned project there is the one this page features. The file is committed, so
-// `npm run build` never needs the network; .github/workflows/sync-portfolio.yml runs this on a schedule and commits changes.
-// Usage: node scripts/sync-portfolio.mjs [--check]   (--check: exit 1 if the file is out of date, write nothing)
+// projects.json, and the first pinned project there is the one this page features. Its build also writes site.json,
+// whose "stats" block (project, live demo and pull request counts) the status line's proof sentence shows. Both files
+// are committed, so `npm run build` never needs the network; .github/workflows/sync-portfolio.yml runs this on a
+// schedule and commits changes.
+// Usage: node scripts/sync-portfolio.mjs [--check]   (--check: exit 1 if a file is out of date, write nothing)
 //        EXPECT_SHA256=<hex> node scripts/sync-portfolio.mjs   (wait until the live projects.json has this hash)
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { parseStats } from "../lib/proof.ts";
 
 // Fetched from the portfolio's own host: the apex abhinesh.codes is a separate hub that only redirects here.
 export const SOURCE = "https://portfolio.abhinesh.codes/projects.json";
-const OUT = new URL("../lib/featured.json", import.meta.url);
+export const SITE_SOURCE = "https://portfolio.abhinesh.codes/site.json";
+const LIB = new URL("../lib/", import.meta.url);
 
 const httpsUrl = (value) => {
   if (typeof value !== "string") return null;
@@ -73,22 +78,87 @@ export async function fetchProjects({ expect, tries = 24, delayMs = 30_000, fetc
   }
 }
 
-async function main() {
-  const check = process.argv.includes("--check");
-  const projects = await fetchProjects({ expect: process.env.EXPECT_SHA256 || undefined });
-  const next = JSON.stringify(toFeatured(projects), null, 2) + "\n";
-  const current = await readFile(OUT, "utf8").catch(() => "");
-  if (next === current) {
-    console.log("lib/featured.json is up to date");
-    return;
+/**
+ * Reads site.json. It is written by the same portfolio build and deployed with projects.json, so once fetchProjects
+ * has seen the expected projects.json, the same hash in the query string gets this file's fresh copy past the CDN.
+ */
+export async function fetchSite({ expect, fetchImpl = fetch } = {}) {
+  const url = expect ? `${SITE_SOURCE}?v=${expect}` : SITE_SOURCE;
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+  if (!res.ok) throw new Error(`${SITE_SOURCE}: HTTP ${res.status}`);
+  return JSON.parse(await res.text());
+}
+
+/** The six counts from site.json's "stats" (validated by lib/proof.ts, which throws on a malformed block), or null
+ *  when site.json has no "stats" yet (a portfolio build from before the block existed). */
+export function toStats(site) {
+  if (typeof site !== "object" || site === null || Array.isArray(site)) throw new Error("site.json is not an object");
+  return "stats" in site ? parseStats(site.stats) : null;
+}
+
+/** The next lib/stats.json: the new counts, or the current file unchanged (and a warning) while stats are missing. */
+export function statsFile(site, current) {
+  const stats = toStats(site);
+  if (stats === null) return { text: current, warning: 'site.json has no "stats" yet; lib/stats.json left unchanged' };
+  return { text: JSON.stringify(stats, null, 2) + "\n", warning: null };
+}
+
+/**
+ * Fetches both feeds and works out both files before writing either, so a bad feed changes nothing. Returns the files
+ * it wrote (`changed`) or, with `check`, the files that are out of date (`outOfDate`). File names are inside lib/.
+ */
+export async function sync({
+  expect,
+  check = false,
+  fetchImpl = fetch,
+  sleep,
+  readText = (name) => readFile(new URL(name, LIB), "utf8").catch(() => ""),
+  writeText = (name, text) => writeFile(new URL(name, LIB), text),
+  log = console.log,
+  warn = console.warn,
+} = {}) {
+  const projects = await fetchProjects({ expect, fetchImpl, ...(sleep ? { sleep } : {}) });
+  const featured = JSON.stringify(toFeatured(projects), null, 2) + "\n";
+  // A Windows checkout with core.autocrlf has CRLF files; the content, not the line endings, decides "changed".
+  const read = async (name) => (await readText(name)).replace(/\r\n/g, "\n");
+  const currentStats = await read("stats.json");
+  // An unreachable site.json (HTTP error, timeout, network) must not hold back the featured card: keep the current
+  // stats and warn. A feed that arrives but is malformed (bad JSON, bad counts) still stops the whole sync.
+  let site;
+  try {
+    site = await fetchSite({ expect, fetchImpl });
+  } catch (err) {
+    if (err instanceof SyntaxError) throw err;
+    site = undefined;
+    warn(`warning: site.json could not be fetched (${err.message}); lib/stats.json left unchanged`);
+  }
+  const stats = site === undefined ? { text: currentStats, warning: null } : statsFile(site, currentStats);
+  if (stats.warning) warn(`warning: ${stats.warning}`);
+
+  const files = [
+    ["featured.json", featured],
+    ["stats.json", stats.text],
+  ];
+  const changed = [];
+  for (const [name, next] of files) {
+    const current = name === "stats.json" ? currentStats : await read(name);
+    if (next === current) log(`lib/${name} is up to date`);
+    else changed.push([name, next]);
   }
   if (check) {
-    console.error("lib/featured.json is out of date; run node scripts/sync-portfolio.mjs");
-    process.exitCode = 1;
-    return;
+    for (const [name] of changed) warn(`lib/${name} is out of date; run node scripts/sync-portfolio.mjs`);
+    return { changed: [], outOfDate: changed.map(([name]) => name) };
   }
-  await writeFile(OUT, next);
-  console.log(`lib/featured.json updated:\n${next}`);
+  for (const [name, next] of changed) {
+    await writeText(name, next);
+    log(`lib/${name} updated:\n${next}`);
+  }
+  return { changed: changed.map(([name]) => name), outOfDate: [] };
+}
+
+async function main() {
+  const { outOfDate } = await sync({ expect: process.env.EXPECT_SHA256 || undefined, check: process.argv.includes("--check") });
+  if (outOfDate.length) process.exitCode = 1;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

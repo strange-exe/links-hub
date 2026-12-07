@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { SOURCE, fetchProjects, toFeatured } from "./sync-portfolio.mjs";
+import { SITE_SOURCE, SOURCE, fetchProjects, fetchSite, statsFile, sync, toFeatured, toStats } from "./sync-portfolio.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 // A fake fetch serving `bodies` in turn (the last one repeats), recording the URLs asked for.
@@ -96,4 +96,110 @@ test("refuses a feed with nothing usable", () => {
   assert.throws(() => toFeatured({}), /not a list/);
   assert.throws(() => toFeatured([{ ...revlens, pinned: false, featured_order: null }]), /no pinned/);
   assert.throws(() => toFeatured([{ ...revlens, title: "" }]), /lacks/);
+});
+
+// ---------- stats: the portfolio's site.json "stats" block, copied into lib/stats.json ----------
+
+const counts = { projects: 29, demosUp: 26, mergedPrs: 10, mergedRepos: 3, openPrs: 6, openRepos: 3 };
+const lastPush = { id: "hub", title: "Hub", url: "https://github.com/strange-exe/hub", at: "2026-12-06T14:14:50Z" };
+const site = (stats) => JSON.stringify({ generated: "2026-12-07T06:30:51.265Z", ...(stats === undefined ? {} : { stats }), skills: [], contributions: [] });
+
+test("reads site.json from portfolio.abhinesh.codes, cache-busted with the projects hash when there is one", async () => {
+  assert.equal(SITE_SOURCE, "https://portfolio.abhinesh.codes/site.json");
+  const plain = server([site(counts)]);
+  assert.deepEqual((await fetchSite({ fetchImpl: plain.impl })).stats, counts);
+  assert.deepEqual(plain.urls, ["https://portfolio.abhinesh.codes/site.json"]);
+  const busted = server([site(counts)]);
+  await fetchSite({ expect: sha("x"), fetchImpl: busted.impl });
+  assert.deepEqual(busted.urls, [`https://portfolio.abhinesh.codes/site.json?v=${sha("x")}`]);
+  await assert.rejects(fetchSite({ fetchImpl: async () => new Response("no", { status: 404 }) }), /site\.json: HTTP 404/);
+});
+
+test("toStats copies the six counts and leaves lastPush behind; null when site.json has no stats yet", () => {
+  assert.deepEqual(toStats(JSON.parse(site({ ...counts, lastPush }))), counts);
+  assert.equal(toStats(JSON.parse(site(undefined))), null);
+  for (const bad of [null, [], "x"]) assert.throws(() => toStats(bad), /site\.json is not an object/);
+});
+
+test("toStats throws on a malformed stats block, so a bad feed never ships", () => {
+  assert.throws(() => toStats({ stats: null }), /stats is not an object/);
+  assert.throws(() => toStats({ stats: { ...counts, projects: -1 } }), /stats\.projects/);
+  assert.throws(() => toStats({ stats: { ...counts, mergedPrs: 2.5 } }), /stats\.mergedPrs/);
+  assert.throws(() => toStats({ stats: { ...counts, openPrs: "6" } }), /stats\.openPrs/);
+  assert.throws(() => toStats({ stats: { ...counts, demosUp: 30 } }), /demosUp/);
+});
+
+test("statsFile: the new block as pretty JSON, or the current file kept with a warning while stats are missing", () => {
+  assert.deepEqual(statsFile({ stats: { ...counts, lastPush } }, "old\n"), { text: JSON.stringify(counts, null, 2) + "\n", warning: null });
+  const kept = statsFile({ skills: [] }, "old\n");
+  assert.equal(kept.text, "old\n");
+  assert.match(kept.warning, /no "stats".*lib\/stats\.json left unchanged/);
+});
+
+/** Runs sync() against fake files and a fake portfolio. */
+async function runSync({ projects = JSON.stringify([revlens]), siteBody, siteStatus = 200, siteDown = false, files = {}, check = false, written = {} }) {
+  const logs = { log: [], warn: [] };
+  const result = await sync({
+    check,
+    fetchImpl: async (url) => {
+      if (!String(url).includes("site.json")) return new Response(projects, { status: 200 });
+      if (siteDown) throw new TypeError("fetch failed");
+      return new Response(siteBody, { status: siteStatus });
+    },
+    readText: async (name) => files[name] ?? "",
+    writeText: async (name, text) => {
+      written[name] = text;
+    },
+    log: (m) => logs.log.push(m),
+    warn: (m) => logs.warn.push(m),
+  });
+  return { result, written, logs };
+}
+const featuredText = JSON.stringify(toFeatured([revlens]), null, 2) + "\n";
+const countsText = JSON.stringify(counts, null, 2) + "\n";
+
+test("sync writes lib/stats.json when the live stats changed", async () => {
+  const { written, result } = await runSync({ siteBody: site({ ...counts, lastPush }), files: { "featured.json": featuredText, "stats.json": "null\n" } });
+  assert.deepEqual(written, { "stats.json": countsText });
+  assert.deepEqual(result.changed, ["stats.json"]);
+});
+
+test("sync keeps lib/stats.json and warns while the live site.json has no stats, and still syncs the featured project", async () => {
+  const { written, logs } = await runSync({ siteBody: site(undefined), files: { "featured.json": "old\n", "stats.json": countsText } });
+  assert.deepEqual(Object.keys(written), ["featured.json"]);
+  assert.equal(logs.warn.length, 1);
+  assert.match(logs.warn[0], /no "stats"/);
+});
+
+test("sync still copies the featured project when site.json is unreachable, keeping lib/stats.json with a warning", async () => {
+  for (const opts of [{ siteStatus: 503, siteBody: "busy" }, { siteDown: true }]) {
+    const { written, logs } = await runSync({ ...opts, files: { "featured.json": "old\n", "stats.json": countsText } });
+    assert.deepEqual(Object.keys(written), ["featured.json"], JSON.stringify(opts));
+    assert.equal(logs.warn.length, 1);
+    assert.match(logs.warn[0], /site\.json could not be fetched/);
+  }
+});
+
+test("sync writes nothing at all when the stats feed is malformed", async () => {
+  const partial = {};
+  await assert.rejects(runSync({ siteBody: site({ ...counts, projects: "29" }), files: { "featured.json": "old\n" }, written: partial }), /stats\.projects/);
+  assert.deepEqual(partial, {}, "the featured project was written although the stats feed was bad");
+  // And an unchanged feed writes nothing either.
+  const { written } = await runSync({ siteBody: site(counts), files: { "featured.json": featuredText, "stats.json": countsText } });
+  assert.deepEqual(written, {});
+});
+
+test("sync treats a CRLF checkout (Windows, core.autocrlf) of an unchanged file as up to date", async () => {
+  const crlf = (s) => s.replaceAll("\n", "\r\n");
+  const { written, result } = await runSync({ check: true, siteBody: site(counts), files: { "featured.json": crlf(featuredText), "stats.json": crlf(countsText) } });
+  assert.deepEqual(written, {});
+  assert.deepEqual(result.outOfDate, []);
+});
+
+test("sync --check reports either file out of date and writes nothing", async () => {
+  const stale = await runSync({ check: true, siteBody: site({ ...counts, projects: 30 }), files: { "featured.json": featuredText, "stats.json": countsText } });
+  assert.deepEqual(stale.written, {});
+  assert.deepEqual(stale.result.outOfDate, ["stats.json"]);
+  const fresh = await runSync({ check: true, siteBody: site(counts), files: { "featured.json": featuredText, "stats.json": countsText } });
+  assert.deepEqual(fresh.result.outOfDate, []);
 });

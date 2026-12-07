@@ -32,6 +32,10 @@ Two things follow the portfolio instead, so they never need editing here:
   [`sync-portfolio.yml`](.github/workflows/sync-portfolio.yml) copies it into [`lib/featured.json`](lib/featured.json)
   every hour and commits when it changed, which redeploys the site. Run it now from the Actions tab
   (Sync portfolio, Run workflow), or locally with `npm run sync`.
+- **Proof sentence:** the counts under the status line ("N projects, N with live demos. N pull requests merged
+  upstream.", with a zero clause left out) come from the portfolio's `site.json` `stats` block. The same sync copies them into
+  [`lib/stats.json`](lib/stats.json), checking that each one is a non-negative whole number. When `stats` is missing, it
+  keeps the file and logs a warning. The page shows no sentence when the file holds no valid stats.
 - **Resume:** the viewer loads `portfolio.abhinesh.codes/resume.pdf`, which the portfolio's build prints. (The apex
   `abhinesh.codes` is a separate hub; its redirects carry no CORS header, so the viewer can't load the PDF through it.)
 
@@ -44,8 +48,8 @@ Two things follow the portfolio instead, so they never need editing here:
 | `npm run preview` | Serves `out/` at http://127.0.0.1:4173 |
 | `npm run lint` / `npm run typecheck` | ESLint (Next.js core-web-vitals + TypeScript) and `tsc` |
 | `npm run test:e2e` | Playwright against the built `out/` in Chromium, Firefox and WebKit (run `build` first) |
-| `npm run test:unit` | Node tests for the portfolio sync, the PDF link rules and the figure's network (`scripts/*.test.mjs`) |
-| `npm run sync` | Copies the portfolio's pinned project into `lib/featured.json` (needs the network) |
+| `npm run test:unit` | Node tests for the portfolio sync, the proof sentence, the PDF link rules and the figure's network (`scripts/*.test.mjs`) |
+| `npm run sync` | Copies the portfolio's pinned project into `lib/featured.json` and its stats into `lib/stats.json` (needs the network) |
 | `npm run check` | All of the above, in CI order |
 | `npm run images` | Regenerates `app/apple-icon.png`, `app/favicon.ico` and `app/opengraph-image.png` |
 

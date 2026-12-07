@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import CommandPalette from "@/components/CommandPalette";
 import CopyEmail from "@/components/CopyEmail";
 import Field from "@/components/Field";
@@ -6,6 +7,8 @@ import Monogram from "@/components/Monogram";
 import RoleCycle from "@/components/RoleCycle";
 import { FIRST_SEED, summarize, trainAll } from "@/lib/converge";
 import { featured, groups, listText, profile, roles, skills } from "@/lib/profile";
+import { proofLine } from "@/lib/proof";
+import stats from "@/lib/stats.json";
 
 // The figure's caption is real text in the static HTML: the page trains the first run here at build time, with the
 // same code the browser runs (lib/converge.ts), so the numbers are computed, never typed.
@@ -16,6 +19,12 @@ const firstResult = summarize(trainAll(FIRST_SEED))?.text ?? "";
 // point, so the source holds no invisible character.
 const NBSP = String.fromCodePoint(0xa0);
 const roleLine = profile.role.replace(profile.university, profile.university.replaceAll(" ", NBSP));
+
+// The proof sentence under the status line: the portfolio's own counts (lib/stats.json, copied and validated by
+// scripts/sync-portfolio.mjs), worded and re-validated at build time, so it is plain HTML with no client script.
+// Missing or malformed stats give no sentence at all, never a placeholder number.
+const proof = proofLine(stats);
+const proofParts = proof ? [proof.projects, proof.merged].filter((part) => part !== null) : [];
 
 export default function Page() {
   const [first, ...rest] = profile.name.split(" ");
@@ -36,6 +45,16 @@ export default function Page() {
           </p>
           <RoleCycle roles={roles} />
           <p className="status">{profile.status}</p>
+          {proofParts.length > 0 && (
+            <p className="proof">
+              {proofParts.map((part, i) => (
+                <Fragment key={part.href}>
+                  {i > 0 && " "}
+                  <a href={part.href}>{part.text}</a>.
+                </Fragment>
+              ))}
+            </p>
+          )}
           <div className="ctas">
             <span className="pair">
               {/* Opens the in-site viewer (app/resume). A plain <a>, not next/link: the static export's nested RSC

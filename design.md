@@ -34,7 +34,8 @@ captions, a grid that shows).
 2. Rotating roles line with its Pause / Resume tool in a column beside the phrase's first line; when the column is
    under 14rem (only large text on a phone) Pause sits under the phrase instead (every phrase takes the same number of
    lines; see Motion)
-3. Status line (muted mono)
+3. Status line (muted mono), then the proof sentence a step smaller (12 px muted mono, underlined links to the
+   portfolio's #projects and #open-source; absent when `lib/stats.json` holds no valid stats)
 4. **View resume** (solid `--cta` fill) and Email (1 px `--border`), then Copy email as a quiet tool
 5. **Figure 1**: head ("Figure 1", "step N of 160"; "160 steps" before scripts run), the network, the loss curve, the caption with its computed
    result, Retrain
@@ -76,7 +77,7 @@ the e2e suite re-checks the same pairs on the built site in both schemes):
 | Pair | Needs | Light | Dark | Used for |
 |---|---|---|---|---|
 | `--text` on `--bg` | 4.5:1 | 17.65 | 17.51 | body, name, link names, figure rule |
-| `--muted` on `--bg` | 4.5:1 | 6.25 | 6.79 | status, labels, handles, captions, tools (Copy email, Pause, Retrain, footer), loss labels |
+| `--muted` on `--bg` | 4.5:1 | 6.25 | 6.79 | status, proof sentence and its links, labels, handles, captions, tools (Copy email, Pause, Retrain, footer), loss labels |
 | `--accent` on `--bg` | 4.5:1 | 5.71 | 7.99 | Live demo / Source links, hovered link rows |
 | `--on-cta` on `--cta` | 4.5:1 | 17.65 | 17.51 | View resume, skip link, viewer Download |
 | `--on-accent` on `--accent` | 4.5:1 | 5.71 | 7.99 | selected text |
@@ -332,3 +333,15 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   The longer handle (173 px) didn't fit a 230 px desktop link column, so a link row may now wrap its handle under the
   name (still right-aligned, row still 48 px) rather than clip it; the footer host may break after `portfolio.` at
   200% text on 320 px.
+- 2026-12-07: Proof sentence under the status line (L1; owner: "Yes, add it"). It reads like "29 projects, 26 with
+  live demos. 10 pull requests merged upstream.", and each clause links to the portfolio section that shows the work
+  (`portfolio.abhinesh.codes/#projects`, `/#open-source`). The numbers are the portfolio's `site.json` `stats`,
+  copied into `lib/stats.json` by `scripts/sync-portfolio.mjs`. The script checks that every count is a non-negative
+  whole number and that the counts agree with each other, and it throws on a bad feed. While the live `site.json`
+  has no `stats`, it keeps the file and logs a warning. `lib/proof.ts` words the clauses at build time: plurals,
+  a zero clause left out, open pull requests never counted, and no sentence at all for missing or invalid stats.
+  It is plain HTML in the server component: no client JS (route JS 193,164 B gzip before and after; the inline RSC
+  payload grows about 100 B gzip). Placed between the status and the actions: View resume, Email and Copy email
+  move down 42 px on a 390 x 844 phone and stay in the first viewport (414 px to spare). Type stays on the
+  scale (12 px), colours on existing tokens (`--muted`, `--accent` on hover). `lastPush` is not copied: the page
+  doesn't show it, and copying it would redeploy this site after every push to any repo.
