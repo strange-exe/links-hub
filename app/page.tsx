@@ -6,7 +6,7 @@ import FooterTools from "@/components/FooterTools";
 import Monogram from "@/components/Monogram";
 import RoleCycle from "@/components/RoleCycle";
 import { FIRST_SEED, summarize, trainAll } from "@/lib/converge";
-import { featured, groups, listText, profile, roles, skills } from "@/lib/profile";
+import { featured, groups, listText, profile, replyTime, roles, skills } from "@/lib/profile";
 import { hasOpenSource, proofLine } from "@/lib/proof";
 import stats from "@/lib/stats.json";
 
@@ -68,6 +68,8 @@ export default function Page() {
             </span>
             <CopyEmail />
           </div>
+          {/* Under the actions, so it never moves them out of a phone's first viewport. Plain server HTML. */}
+          <p className="reply">{replyTime}</p>
         </header>
 
         <Field initialResult={firstResult} />

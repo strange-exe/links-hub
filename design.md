@@ -36,7 +36,8 @@ captions, a grid that shows).
    lines; see Motion)
 3. Status line (muted mono), then the proof sentence a step smaller (12 px muted mono, underlined links to the
    portfolio's #projects and #open-source; absent when `lib/stats.json` holds no valid stats)
-4. **View resume** (solid `--cta` fill) and Email (1 px `--border`), then Copy email as a quiet tool
+4. **View resume** (solid `--cta` fill) and Email (1 px `--border`), then Copy email as a quiet tool, then the reply
+   time ("Typically replies within a day.", 12 px muted mono, plain text) under them
 5. **Figure 1**: head ("Figure 1", "step N of 160"; "160 steps" before scripts run), the network, the loss curve, the caption with its computed
    result, Retrain
 6. Profile links in two groups (Work, Elsewhere; two columns once the column is 26rem wide, a container query)
@@ -347,3 +348,12 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   move down 42 px on a 390 x 844 phone and stay in the first viewport (414 px to spare). Type stays on the
   scale (12 px), colours on existing tokens (`--muted`, `--accent` on hover). `lastPush` is not copied: the page
   doesn't show it, and copying it would redeploy this site after every push to any repo.
+- 2026-12-10: Reply time under the contact actions (B3; owner: "something like typically answers with in a day").
+  It reads "Typically replies within a day." and is `replyTime` in `lib/profile.ts`: its own export, not a field of
+  `profile`, because client components import `profile` and a field would ship the string in their JS. It is a
+  `<p class="reply">` right after `.ctas` in the server component: placed under View resume, Email and Copy email, so
+  it never moves them (they stay in the 390 x 844 first viewport, and so does the line). Type on the scale (12 px,
+  the proof sentence's mono), colour `--muted`, no link and no motion. Route JS 189,151 B gzip before and after (the
+  9 `/_next/static` scripts `out/index.html` loads, gzip level 9), and the string is in no static JS file. e2e: text
+  from `lib/profile.ts`, DOM order after `.ctas`, below it on screen, 12 px, status colour and font, first viewport
+  at 390 x 844 and 1440 x 900, and present without JavaScript, in all three engines.

@@ -32,6 +32,11 @@ export const profile = {
   portfolio: "https://portfolio.abhinesh.codes",
 };
 
+/** The reply-time line under View resume, Email and Copy email (app/page.tsx). The owner's request (2026-12-10):
+ *  "something like typically answers with in a day". Its own export, not a field of `profile`: client components
+ *  import `profile`, so a field would ship this string in their JS; only the server page imports this one. */
+export const replyTime = "Typically replies within a day.";
+
 /** The rotating second line under the role (components/RoleCycle.tsx). The owner's own phrases, copied from the
  *  hero of portfolio.abhinesh.codes (index.html, #typewriter data-roles); the first is the tagline. */
 export const roles = [

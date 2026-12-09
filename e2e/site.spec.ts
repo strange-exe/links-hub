@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { replyTime } from "../lib/profile";
 import { proofLine } from "../lib/proof";
 
 const viewports = [
@@ -482,6 +483,49 @@ test("keyboard: the proof links take focus after Pause and before View resume, w
   expect(at(pause), order.join(" | ")).toBeGreaterThan(-1);
   for (const part of proofParts) expect(at(part.text), order.join(" | ")).toBeGreaterThan(at(pause));
   expect(at("View resume")).toBeGreaterThan(at(proofParts.at(-1)!.text));
+});
+
+// B3 (2026-12-10): one muted line on reply time, right under View resume, Email and Copy email (owner: "something
+// like typically answers with in a day"). The wording comes from lib/profile.ts, never typed here.
+for (const vp of viewports)
+  test(`reply time ${vp.name}: under the contact actions, muted 12 px mono, actions still in the first viewport`, async ({ page }) => {
+    await page.setViewportSize(vp);
+    await openIn(page, { reducedMotion: "reduce" });
+    await hydrated(page);
+    const line = page.locator(".reply");
+    await expect(line).toHaveText(replyTime);
+    // After the actions in the DOM (so in reading order) and below them on screen: it never moves them.
+    const place = await line.evaluate((el) => ({
+      prev: el.previousElementSibling?.className,
+      gap: el.getBoundingClientRect().top - el.previousElementSibling!.getBoundingClientRect().bottom,
+      tag: el.tagName,
+    }));
+    expect(place.prev).toBe("ctas");
+    expect(place.tag).toBe("P");
+    expect(place.gap).toBeGreaterThanOrEqual(0);
+    for (const action of [resume(page), page.getByRole("link", { name: "Email", exact: true }), page.getByRole("button", { name: "Copy email" })])
+      await expect(action).toBeInViewport({ ratio: 1 });
+    await expect(line).toBeInViewport({ ratio: 1 });
+    // On the type scale (12 px) in the code font, muted like the status line: plain text, not a control.
+    const look = await line.evaluate((el) => {
+      const s = getComputedStyle(el);
+      const status = getComputedStyle(document.querySelector(".status")!);
+      return { size: s.fontSize, family: s.fontFamily, color: s.color, statusColor: status.color, statusFamily: status.fontFamily };
+    });
+    expect(look.size).toBe("12px");
+    expect(look.family).toBe(look.statusFamily);
+    expect(look.color).toBe(look.statusColor);
+    await expect(line.locator("a, button")).toHaveCount(0);
+  });
+
+test("reply time is static HTML: there without JavaScript", async ({ browser, request }) => {
+  expect(await (await request.get("/")).text()).toContain(replyTime);
+  const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const page = await noJs.newPage();
+  await page.goto("/");
+  await expect(page.locator(".reply")).toHaveText(replyTime);
+  await expect(page.locator(".reply")).toBeInViewport({ ratio: 1 });
+  await noJs.close();
 });
 
 test("link rows take the accent on hover (name and handle)", async ({ page }) => {
