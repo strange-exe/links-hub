@@ -250,9 +250,11 @@ linear (`--ease-out`, `--ease-in`, `--ease-spring`; the resume skeleton's shimme
 
 ## Command menu, tools, toast
 
-- **Command menu (Ctrl/Cmd+K or the footer's Commands):** native `<dialog>` + APG combobox and grouped listbox: 16
-  commands (Open: resume and project; Profiles: six; Actions: email, copy email, QR code; Display: three themes and
-  "Pause or resume the roles", left out under reduced motion, so 15 there). The selected option is the `--tint` fill with a 1 px accent outline. Touch screens
+- **Command menu (Ctrl/Cmd+K or the footer's Commands):** native `<dialog>` + APG combobox and grouped listbox: 17
+  commands (Open: resume, the featured project's demo and source, and "Open source work" (the portfolio's
+  `#open-source` section on portfolio.abhinesh.codes); Profiles: six; Actions: email, copy email, QR code; Display:
+  three themes and "Pause or resume the roles", left out under reduced motion, so 16 there). A featured project
+  without a live demo drops one Open command. The selected option is the `--tint` fill with a 1 px accent outline. Touch screens
   get a Close button in place of the Esc keycap; the keycap shows Command on Apple devices, Ctrl elsewhere.
 - **Tools:** Copy email (identity), Retrain (figure), Pause (roles), Theme, QR code and Commands (footer) all share
   `.tool`: muted mono text with a 1 px underline that darkens on hover. They are secondary on purpose; View resume

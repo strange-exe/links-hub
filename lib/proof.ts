@@ -41,6 +41,17 @@ export function parseStats(value: unknown): Stats {
   return out;
 }
 
+/** Whether the portfolio's open-source section has anything in it (it stays hidden otherwise), so the command menu
+ *  only offers a jump there when it lands on something. Malformed stats: false. */
+export function hasOpenSource(value: unknown): boolean {
+  try {
+    const s = parseStats(value);
+    return s.mergedPrs + s.openPrs > 0;
+  } catch {
+    return false;
+  }
+}
+
 export type ProofPart = { text: string; href: string };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

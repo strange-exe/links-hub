@@ -1560,23 +1560,23 @@ test.describe("command menu", () => {
     });
 
   test("commands are grouped (Open, Profiles, Actions, Display) and arrows cross the groups", async ({ page }) => {
-    // Full motion: all 16 commands. Under reduced motion the roles' pause is left out (its own test below).
+    // Full motion: all 17 commands. Under reduced motion the roles' pause is left out (its own test below).
     await openIn(page, { reducedMotion: "no-preference" });
     await hydrated(page);
     await page.keyboard.press("Control+k");
     const list = page.getByRole("listbox", { name: "Commands" });
     const groupsIn = list.getByRole("group");
     await expect(groupsIn).toHaveCount(4);
-    for (const [name, count] of [["Open", 3], ["Profiles", 6], ["Actions", 3], ["Display", 4]] as const) {
+    for (const [name, count] of [["Open", 4], ["Profiles", 6], ["Actions", 3], ["Display", 4]] as const) {
       await expect(list.getByRole("group", { name }).getByRole("option")).toHaveCount(count);
     }
     await page.keyboard.press("Home");
     await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
-    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
-    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-3");
-    await expect(list.getByRole("group", { name: "Profiles" }).locator("#cmd-3")).toHaveAttribute("aria-selected", "true");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-4");
+    await expect(list.getByRole("group", { name: "Profiles" }).locator("#cmd-4")).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("End");
-    await expect(list.getByRole("group", { name: "Display" }).locator("#cmd-15")).toHaveAttribute("aria-selected", "true");
+    await expect(list.getByRole("group", { name: "Display" }).locator("#cmd-16")).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown"); // wraps to the first group
     await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
     // Filtering hides empty groups; every option keeps a detail.
@@ -1585,7 +1585,7 @@ test.describe("command menu", () => {
     await expect(list.getByRole("group", { name: "Profiles" })).toBeVisible();
     await box(page).fill("");
     const details = await list.locator('[role="option"] .detail').allTextContents();
-    expect(details).toHaveLength(16);
+    expect(details).toHaveLength(17);
     for (const d of details) expect(d.trim(), "empty detail").not.toBe("");
   });
 
@@ -1675,7 +1675,7 @@ test.describe("command menu", () => {
     await expect(menu(page)).toBeVisible();
     await expect(box(page)).toBeFocused();
     await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-0");
-    await expect(page.getByRole("option")).toHaveCount(16);
+    await expect(page.getByRole("option")).toHaveCount(17);
     await box(page).fill("git");
     await expect(page.getByRole("option")).toHaveText([/^GitHubstrange-exe$/]);
     await box(page).fill("");
@@ -1685,10 +1685,28 @@ test.describe("command menu", () => {
     await expect(page.locator("#cmd-1")).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp"); // wraps to the last option
-    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-15");
+    await expect(box(page)).toHaveAttribute("aria-activedescendant", "cmd-16");
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter"); // "Open resume"
     await expect(page).toHaveURL(/\/resume\/$/);
+  });
+
+  // L2: the portfolio's open-source section, from the Open group. The portfolio is mocked: no live request.
+  test("Open source work sits in the Open group and opens the portfolio's open-source section", async ({ page }) => {
+    await page.route("https://portfolio.abhinesh.codes/**", (r) =>
+      r.fulfill({ status: 200, contentType: "text/html", body: '<!doctype html><title>stub</title><section id="open-source">stub</section>' }),
+    );
+    await page.goto("/");
+    await hydrated(page);
+    await page.keyboard.press("Control+k");
+    const list = page.getByRole("listbox", { name: "Commands" });
+    const option = list.getByRole("group", { name: "Open" }).getByRole("option", { name: /^Open source work/ });
+    await expect(option).toHaveCount(1);
+    await expect(option.locator(".detail")).toHaveText("portfolio.abhinesh.codes/#open-source");
+    await box(page).fill("open source");
+    await expect(page.getByRole("option")).toHaveText([/^Open source work/]);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL("https://portfolio.abhinesh.codes/#open-source");
   });
 
   test("empty state, Escape closes, focus returns to the Commands button", async ({ page }) => {
@@ -1737,7 +1755,7 @@ test.describe("command menu", () => {
     await hydrated(page);
     await page.keyboard.press("Control+k");
     await expect(menu(page)).toBeVisible();
-    await expect(menu(page).getByRole("option")).toHaveCount(15);
+    await expect(menu(page).getByRole("option")).toHaveCount(16);
     await box(page).fill("roles");
     // Only the menu's empty state, itself a disabled option.
     await expect(menu(page).getByRole("option")).toHaveText(["No match. Try resume, email or GitHub."]);

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { OSS_HREF, PROJECTS_HREF, parseStats, proofLine } from "../lib/proof.ts";
+import { OSS_HREF, PROJECTS_HREF, hasOpenSource, parseStats, proofLine } from "../lib/proof.ts";
 
 // The shape build.js writes in the portfolio's site.json (computeStats), lastPush included.
 const feed = {
@@ -72,6 +72,23 @@ test("proofLine hides a zero instead of printing it, and never counts open pull 
 
 test("proofLine renders nothing for missing or malformed stats, never a placeholder number", () => {
   for (const bad of [null, undefined, {}, { ...counts, projects: -1 }, { ...counts, demosUp: 99 }, "29 projects"]) assert.equal(proofLine(bad), null, JSON.stringify(bad));
+});
+
+// The command menu's "Open source work" entry: the portfolio hides its section when there are no PRs, so the menu
+// must not offer a jump to it either (and malformed stats offer nothing, like the proof sentence).
+test("hasOpenSource: true only for valid stats with a merged or open pull request", () => {
+  assert.equal(hasOpenSource(counts), true);
+  assert.equal(hasOpenSource({ ...counts, mergedPrs: 0, mergedRepos: 0 }), true, "open PRs alone still fill the section");
+  assert.equal(hasOpenSource({ ...counts, mergedPrs: 0, mergedRepos: 0, openPrs: 0, openRepos: 0 }), false);
+  for (const bad of [null, undefined, {}, { ...counts, openPrs: "6" }]) assert.equal(hasOpenSource(bad), false, JSON.stringify(bad));
+});
+
+test("the menu takes its Open source entry from the page, and links it with OSS_HREF", () => {
+  const page = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const menu = readFileSync(new URL("../components/CommandPalette.tsx", import.meta.url), "utf8");
+  assert.match(page, /<CommandPalette openSource=\{hasOpenSource\(stats\)\} \/>/);
+  assert.match(menu, /href: OSS_HREF/);
+  assert.doesNotMatch(menu, /#open-source/, "one place for the target: lib/proof.ts");
 });
 
 test("the committed lib/stats.json is null or a valid stats block", () => {

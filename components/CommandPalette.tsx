@@ -4,6 +4,7 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react/ssr";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getMotion, getReduce, serverReduce, setPref, subscribeReduce } from "@/lib/prefs";
 import { SITE_URL, featured, groups, profile } from "@/lib/profile";
+import { OSS_HREF } from "@/lib/proof";
 
 /** Asks FooterTools to run one of its actions, so their feedback (toast, dialog) lives in one place. */
 export const TOOLS_EVENT = "tools:run";
@@ -26,6 +27,8 @@ const COMMANDS: Command[] = [
     ? [{ id: "demo", group: "Open" as const, label: `${featured.title}: live demo`, detail: host(featured.live), href: featured.live }]
     : []),
   { id: "source", group: "Open", label: `${featured.title}: source`, detail: new URL(featured.source).pathname.slice(1), href: featured.source },
+  // The portfolio's open-source section (lib/proof.ts; offered only when it has PRs, see openSource below)
+  { id: "oss", group: "Open", label: "Open source work", detail: OSS_HREF.replace(/^https:\/\//, ""), href: OSS_HREF },
   ...groups.flatMap((g) =>
     g.links.map((l) => ({ id: l.key, group: "Profiles" as const, label: l.label, detail: l.handle, href: l.href })),
   ),
@@ -63,7 +66,7 @@ const KEYCAP: Record<Keys, string> = { mac: `${String.fromCodePoint(0x2318)} K`,
  * - It opens on the first command (Open resume), so Enter does the page's main job.
  * - Only Ctrl/Cmd+K is a global shortcut: single-letter shortcuts would fail WCAG 2.1.4 (no way to turn them off).
  */
-export default function CommandPalette() {
+export default function CommandPalette({ openSource = true }: { openSource?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -74,9 +77,10 @@ export default function CommandPalette() {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = reduce ? COMMANDS.filter((c) => c.id !== "motion") : COMMANDS;
+    // The page passes openSource: no PRs means the portfolio hides that section, so there is nothing to jump to.
+    const all = COMMANDS.filter((c) => !(reduce && c.id === "motion") && (openSource || c.id !== "oss"));
     return q ? all.filter((c) => `${c.label} ${c.detail}`.toLowerCase().includes(q)) : all;
-  }, [query, reduce]);
+  }, [query, reduce, openSource]);
   const current = Math.min(active, shown.length - 1);
   const sections = useMemo(
     () =>

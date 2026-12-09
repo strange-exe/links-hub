@@ -7,7 +7,7 @@ import Monogram from "@/components/Monogram";
 import RoleCycle from "@/components/RoleCycle";
 import { FIRST_SEED, summarize, trainAll } from "@/lib/converge";
 import { featured, groups, listText, profile, roles, skills } from "@/lib/profile";
-import { proofLine } from "@/lib/proof";
+import { hasOpenSource, proofLine } from "@/lib/proof";
 import stats from "@/lib/stats.json";
 
 // The figure's caption is real text in the static HTML: the page trains the first run here at build time, with the
@@ -120,7 +120,7 @@ export default function Page() {
             </a>
           </p>
           <FooterTools />
-          <CommandPalette />
+          <CommandPalette openSource={hasOpenSource(stats)} />
         </footer>
       </main>
     </>
