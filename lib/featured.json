@@ -1,11 +1,9 @@
 {
-  "title": "ExecFlow",
-  "summary": "A browser code editor for students that runs Python, C and C++ programs on their own device, works offline, and draws code as flowcharts.",
+  "title": "Prepgap",
+  "summary": "Find the gap in your interview prep: paste your LeetCode Skills panel, set a goal, and see which topics to fix first, with curated problems and stepwise hints.",
   "stack": [
-    "TypeScript",
-    "Vite",
-    "Pyodide"
+    "Python"
   ],
-  "live": "https://execflow.abhinesh.codes/about",
-  "source": "https://github.com/strange-exe/ExecFlow"
+  "live": "https://prepgap.abhinesh.codes/",
+  "source": "https://github.com/strange-exe/prepgap"
 }
