@@ -44,7 +44,7 @@ Two things follow the portfolio instead, so they never need editing here:
 | Command | What it does |
 |---|---|
 | `npm run dev` | Development server |
-| `npm run build` | Generates `public/qr.svg`, copies the PDF.js worker and fonts to `public/pdfjs/<version>/`, then exports the site to `out/` |
+| `npm run build` | Generates `public/qr.svg`, copies the PDF.js worker and fonts to `public/pdfjs/<version>/`, minifies `public/tab-icon.js` to a content-hashed `public/assets/<hash>.js`, then exports the site to `out/` (without the readable `tab-icon.js`) and writes `out/_headers` |
 | `npm run preview` | Serves `out/` at http://127.0.0.1:4173 |
 | `npm run lint` / `npm run typecheck` | ESLint (Next.js core-web-vitals + TypeScript) and `tsc` |
 | `npm run test:e2e` | Playwright against the built `out/` in Chromium, Firefox and WebKit (run `build` first) |

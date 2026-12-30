@@ -98,8 +98,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: fallbackFontsScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJson(personLd) }} />
         {/* Animated tab icon (the monogram's 7 s draw loop); a same-origin file, so script-src 'self' covers it.
-            The identical file ships on the portfolio; scripts/tab-icon.test.mjs checks its timing. */}
-        <script src="/tab-icon.js" defer />
+            Source: public/tab-icon.js, identical on the portfolio; scripts/tab-icon.test.mjs checks its timing. The
+            production build loads a minified, content-hashed copy instead (scripts/build-tab-icon.mjs, next.config.ts). */}
+        <script src={process.env.TAB_ICON_SRC ?? "/tab-icon.js"} defer />
       </head>
       <body>
         <ThemeColorSync />
