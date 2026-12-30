@@ -426,6 +426,9 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
 }
 .fine { margin: 0 auto 0 0; padding: 6px 0; }
 .foot .tool { min-height: 32px; font-size: var(--fs-xs); }
+/* "Theme: system" in mono: light and dark keep its width, so stepping the modes never moves QR code and Commands
+   (on a phone, where the tools start at the left) or the button's own edge (on desktop). Same idea as Pause. */
+.foot .theme { min-width: 13ch; }
 /* Touch screens have no Ctrl/Cmd K: the keycap would only be noise there. */
 @media (pointer: coarse) { .foot kbd { display: none; } }
 /* The copy-email message: a fixed note over the bottom of the viewport, so it never moves the page. Empty, it has

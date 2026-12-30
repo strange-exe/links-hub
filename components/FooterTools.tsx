@@ -48,7 +48,7 @@ export default function FooterTools() {
 
   return (
     <>
-      <button type="button" className="tool" onClick={() => setPref("theme", nextTheme(theme))}>
+      <button type="button" className="tool theme" onClick={() => setPref("theme", nextTheme(theme))}>
         Theme: {theme}
       </button>
       <button type="button" className="tool" onClick={() => dialogRef.current?.showModal()}>
