@@ -445,6 +445,18 @@ body:has(> main.page) > .page { flex: 1 0 auto; width: 100%; grid-template-rows:
 }
 .toast:empty { padding: 0; border: 0; }
 
+/* ---------- 404 page (app/not-found.tsx) ---------- */
+/* The home page's sheet and type on one short column: the mono label, the name's display type for the heading, the
+   role sentence's measure for the copy, and View resume's fill for the way home. */
+.lost { max-width: 77.5rem; margin: 0 auto; padding: 24px 16px 32px; }
+@media (min-width: 1024px) { .lost { padding: 64px 56px 40px; } }
+.lost h1 {
+  margin: 12px 0 0;
+  font-size: var(--fs-display); line-height: 1; font-weight: 300; letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.lost-copy { margin: 20px 0 28px; max-width: 30rem; color: var(--muted); font-size: var(--fs-lg); line-height: 1.5; text-wrap: pretty; }
+
 /* ---------- motion ---------- */
 /* One entrance: the name rises into place. It only MOVES (no opacity, no masks), so content never waits on the
    animation clock, which a cold browser start was measured to stall for 1-3 s; if it is still stalled two frames

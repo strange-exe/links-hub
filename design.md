@@ -357,3 +357,11 @@ became `--tint`, radii went to 0 and the page shadow became a `--rule` ring.
   9 `/_next/static` scripts `out/index.html` loads, gzip level 9), and the string is in no static JS file. e2e: text
   from `lib/profile.ts`, DOM order after `.ctas`, below it on screen, 12 px, status colour and font, first viewport
   at 390 x 844 and 1440 x 900, and present without JavaScript, in all three engines.
+- 2026-12-31: Own 404 page (`app/not-found.tsx`, exported as `out/404.html`, which Cloudflare serves with a 404 status
+  for unknown paths). Next's built-in page drew pure black and white in system-ui, ignored a saved theme and had no
+  way home. Now it renders in the root layout (fonts, tokens, the pre-paint theme script): the mono label "404", the
+  heading "Page not found" in the name's display type, one muted sentence ("Nothing lives at this address. The links,
+  the resume and email are one step back.") and View resume's solid button, "Back to links": `next/link` to `/`
+  without prefetch, like the viewer's back button (an `<a href="/">` in the HTML, so it works without JavaScript). No
+  new inline script, so the CSP is unchanged (no violations, e2e). e2e: 404 status, tokens and fonts in both schemes,
+  a saved theme over the system one, axe, the way home, and no JavaScript at 320 px.

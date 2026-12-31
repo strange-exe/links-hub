@@ -68,3 +68,15 @@ test("unknown paths get the 404 page with a 404 status", async ({ request }) => 
   expect(res.status()).toBe(404);
   expect(res.headers()["content-security-policy"]).toBeTruthy();
 });
+
+test("the 404 page runs with zero CSP violations", async ({ page }) => {
+  await recordViolations(page);
+  const errors: string[] = [];
+  page.on("console", (m) => m.type() === "error" && !/status of 404/.test(m.text()) && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  const res = await page.goto("/does-not-exist/");
+  expect(res?.status()).toBe(404);
+  await expect(page.locator("html")).toHaveAttribute("data-hydrated", ""); // its scripts ran under the CSP
+  expect(await violations(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
